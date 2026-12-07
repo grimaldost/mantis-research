@@ -114,10 +114,13 @@ the sidecar's epistemic content merged in at the top level.
   more non-native substrates than engines two share an index, and the run logs a
   warning naming them.
 - `retrieval_overlap` — `null` for a dry run or when fewer than two briefs are on
-  disk, otherwise `{ pairs: [{ a, b, jaccard }], max }`: the Jaccard overlap of
-  the pages each pair of briefs cites (rounded to 3 places). A pair near 1.0 read
-  the same sources whatever the engines were, so treat their agreement as one
-  confirmation.
+  disk, otherwise `{ pairs: [{ a, b, jaccard }], max, briefs: { <substrate>:
+  { sources, bytes } } }`: the Jaccard overlap of the pages each pair of briefs
+  cites (rounded to 3 places), and for each brief the number of pages it cited and
+  its size in bytes. A pair near 1.0 read the same sources whatever the engines
+  were, so treat their agreement as one confirmation; a brief with `sources` 0 cited
+  nothing, so a pair that includes it scores 0.0 without the two having read
+  different pages.
 - `outputs` — file **paths**: `briefs` (one per substrate), plus `synthesis` and
   `sidecar` when the synthesis stage ran, and `falsification` / `evaluation` when
   those ran. A `research`-tier result has only `briefs`: no synthesis or sidecar
