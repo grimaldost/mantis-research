@@ -225,9 +225,14 @@ def _retrieval_overlap(briefs: _Briefs) -> str:
 
 
 def _synthesis_prompt(
-    template: str, briefs: _Briefs, primary_path: Path, synthesis_path: Path
+    template: str, briefs: _Briefs, primary_path: Path, synthesis_path: Path, *, question: str
 ) -> str:
-    """Render the Turn-1 (synthesis) prompt from the resolved briefs."""
+    """Render the Turn-1 (synthesis) prompt from the resolved briefs.
+
+    ``question`` is the run's question, the value the sidecar records as
+    ``question`` (a batch topic's title); a template without ``{question}``
+    ignores it.
+    """
     secondaries = briefs.secondaries
     secondary_block = '\n'.join(
         f'- [{label}] {p.as_posix()} ({p.stat().st_size / 1024:.1f} KB)' for label, p in secondaries
@@ -244,6 +249,7 @@ def _synthesis_prompt(
         # its own inputs instead of asserting a two-model shape the pipeline
         # stopped producing (MANT-B05).
         source_count=len(secondaries) + 1,
+        question=question,
         substrate_list=', '.join([briefs.primary_label, *(label for label, _ in secondaries)]),
         # Briefs citing the same URLs share retrieval, so their agreement is
         # not independent confirmation (T5e).
@@ -337,7 +343,9 @@ class SynthesisStage:
             or ctx.batch.default_prompts.synthesis
             or default_prompts.SYNTHESIS
         )
-        synth_prompt = _synthesis_prompt(synth_template, briefs, primary_path, synthesis_path)
+        synth_prompt = _synthesis_prompt(
+            synth_template, briefs, primary_path, synthesis_path, question=topic.title
+        )
 
         synth_model_cfg = ctx.batch.models.synthesis or ctx.batch.models.claude
         # Synthesis/journal run on the Claude CLI → resolve the auto sentinel to

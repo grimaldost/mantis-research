@@ -38,6 +38,12 @@ SYNTHESIS = """You are the synthesis stage of a multi-model research pipeline. Y
 
 ## Sources to read
 
+The run's question (for a batch topic, its title):
+
+<question>
+{question}
+</question>
+
 <source role="primary" label="{primary_label}" effort="max">
 {primary_path} ({primary_size_kb:.1f} KB)
 </source>

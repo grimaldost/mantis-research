@@ -69,6 +69,7 @@ Three design notes shape its structure:
 
 | Variable | Meaning |
 |---|---|
+| `{question}` | The run's question, verbatim: the topic's title, the value the sidecar records as `question`. For a batch topic that is its title, which can differ from the research prompt the briefs received |
 | `{primary_label}` | The primary brief's label, e.g. `openrouter:openai` |
 | `{primary_path}` / `{primary_size_kb}` | The primary brief on disk |
 | `{secondary_count}` / `{secondary_block}` | The secondaries, one line each with label, path and size |
@@ -111,8 +112,10 @@ pipeline that no longer existed.
 Read the current text in `core/prompts.py` — it is the single source of
 truth and is short enough to read directly. Its shape:
 
-- **Sources to read** — the primary in a `<source role="primary">` tag,
-  the secondaries in a `<source role="secondary" count=…>` tag.
+- **Sources to read** — the run's question in a `<question>` block
+  (labelled neutrally: for a batch topic it is the topic's title), then
+  the primary in a `<source role="primary">` tag, the secondaries in a
+  `<source role="secondary" count=…>` tag.
 - **Pre-synthesis quote extraction** — a mandatory `<quotes>` block of
   5-10 of the most divergent passages *across the briefs*.
 - **Body** — concept-centric structure (topic sentences are claims, not
