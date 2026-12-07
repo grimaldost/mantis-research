@@ -7,6 +7,8 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
 ### Added
 
 - **`retrieval_overlap` says how much each brief cited (T39a, additive half).** The block gains
