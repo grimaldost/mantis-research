@@ -96,7 +96,7 @@ class TestRenderedLabels:
     def _render(self, briefs: syn._Briefs, tmp_path: Path) -> str:
         assert briefs.primary_path is not None
         return syn._synthesis_prompt(
-            SYNTHESIS, briefs, briefs.primary_path, tmp_path / 'synthesis.md'
+            SYNTHESIS, briefs, briefs.primary_path, tmp_path / 'synthesis.md', question='q'
         )
 
     def test_the_secondary_block_names_each_subslug(
@@ -140,7 +140,7 @@ class TestRenderedRetrievalOverlap:
     def test_the_note_shows_the_overlap_line(self, briefs: syn._Briefs, tmp_path: Path) -> None:
         assert briefs.primary_path is not None
         rendered = syn._synthesis_prompt(
-            SYNTHESIS, briefs, briefs.primary_path, tmp_path / 'synthesis.md'
+            SYNTHESIS, briefs, briefs.primary_path, tmp_path / 'synthesis.md', question='q'
         )
         note = rendered.split('**Independence note.**', 1)[1].split('\n', 1)[0]
         assert (
@@ -159,8 +159,51 @@ class TestRenderedRetrievalOverlap:
             briefs,
             briefs.primary_path,
             synthesis_path,
+            question='q',
         )
         assert rendered == f'Merge 3 briefs into {synthesis_path.as_posix()}.'
+
+
+class TestRenderedQuestion:
+    """The synthesis turn is told the question, inside its sources block (T49a)."""
+
+    _QUESTION = 'Which locale does musl pick when LANG is unset, and why? {not a slot}'
+
+    @pytest.fixture
+    def briefs(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> syn._Briefs:
+        monkeypatch.setattr('mantis_research.core.paths.outputs_root', lambda: tmp_path)
+        for subslug in ('openai', 'deepseek'):
+            brief = tmp_path / 'b' / 'openrouter' / '01-t' / f'{subslug}.md'
+            brief.parent.mkdir(parents=True, exist_ok=True)
+            brief.write_text(f'{subslug} brief', encoding='utf-8')
+        return syn._resolve_briefs(_DIRS, '1', 't', 'openrouter:openai')
+
+    def test_the_default_template_has_a_question_slot_in_the_sources_block(self) -> None:
+        sources = SYNTHESIS.split('## Sources to read', 1)[1].split('## Pre-synthesis', 1)[0]
+        assert '<question>\n{question}\n</question>' in sources
+        # Before the primary source, so the briefs are read with the question in mind.
+        assert sources.index('{question}') < sources.index('<source role="primary"')
+
+    def test_the_rendered_sources_block_carries_the_question_verbatim(
+        self, briefs: syn._Briefs, tmp_path: Path
+    ) -> None:
+        assert briefs.primary_path is not None
+        rendered = syn._synthesis_prompt(
+            SYNTHESIS,
+            briefs,
+            briefs.primary_path,
+            tmp_path / 'synthesis.md',
+            question=self._QUESTION,
+        )
+        sources = rendered.split('## Sources to read', 1)[1].split('## Pre-synthesis', 1)[0]
+        assert f'<question>\n{self._QUESTION}\n</question>' in sources
+
+    def test_the_label_does_not_claim_the_briefs_were_asked_this_text(self) -> None:
+        # On a batch run the text is the topic's title, which can differ from the
+        # research prompt the briefs received.
+        sources = SYNTHESIS.split('## Sources to read', 1)[1].split('<question>', 1)[0]
+        assert "run's question" in sources
+        assert 'asked' not in sources
 
 
 class TestPreserved:

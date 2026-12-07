@@ -26,6 +26,16 @@ releases (starting with 0.1.0).
   names, and that check takes an environment's egress hook, which railform does not ship. The new
   `pr-text` findings `unclosed-fence` and `carriage-return` apply to pull request bodies.
 
+### Fixed
+
+- **The synthesis turn is told the question (T49a).** Section c of the default synthesis template asks
+  whether the briefs read the prompt the same way, but the prompt never carried the question, so the
+  synthesizer found it by listing the run folder. The `## Sources to read` block now opens with a
+  `<question>` block holding a new `{question}` variable, filled with the topic's title (the value the
+  sidecar records as `question`; for a batch topic that is its title, not necessarily the research
+  prompt the briefs received, so the label says "the run's question"). A custom template without
+  `{question}` renders as before.
+
 ## [0.8.1] - 2026-11-01
 
 ### Security
