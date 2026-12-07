@@ -134,7 +134,7 @@ and gets back the run manifest plus the sidecar's `claims` / `divergences` /
 briefs referenced by path. The
 manifest names the web-search index each brief read (`search_engines`; the
 default substrates read three different ones) and measures how far the briefs'
-cited pages overlap (`retrieval_overlap`;
+cited pages overlap and how many pages each cited (`retrieval_overlap`;
 [ADR-0012](docs/adr/0012-one-search-index-per-substrate.md)). It
 reports two outcomes, not one: `ok` is the stages, and a `sidecar`
 block (`{ status, error }`) is the epistemic contract's own result

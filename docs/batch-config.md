@@ -145,7 +145,7 @@ The default substrates `openai`, `deepseek` and `google` therefore get `native`,
 `parallel` and `native`; `deepseek`, `qwen`, `openai` get `parallel`, `exa` and
 `native`. The assignment is recorded as `search_engines` in the manifest,
 `run.json` and the MCP result (a substrate with web search off is `null`, and so is one whose engine is unknown: a resumed run that began before the field existed, for a substrate that had already finished), and
-`retrieval_overlap` reports how far the finished briefs' cited pages overlap.
+`retrieval_overlap` reports how far the finished briefs' cited pages overlap and, per brief, how many pages it cited and its size in bytes.
 
 A hand-written batch config is not touched: it keeps whatever it names, and an
 entry with `web_search: true` and no engine is sent as `native`.

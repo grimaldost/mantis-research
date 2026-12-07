@@ -440,6 +440,9 @@ class TestRetrievalOverlap:
             search_engines=_DEFAULT_ENGINES,
         )
         overlap = manifest['retrieval_overlap']
+        brief_dir = RunDirs('batch', 'b').output('openrouter') / topic_stem('1', 'q')
+        # Sizes come from the files, not a literal: a brief is written in text mode,
+        # so its size differs between Windows and Ubuntu.
         assert overlap == {
             'pairs': [
                 {'a': 'openai', 'b': 'deepseek', 'jaccard': 1.0},
@@ -447,6 +450,11 @@ class TestRetrievalOverlap:
                 {'a': 'deepseek', 'b': 'google', 'jaccard': 0.0},
             ],
             'max': 1.0,
+            'briefs': {
+                'openai': {'sources': 2, 'bytes': (brief_dir / 'openai.md').stat().st_size},
+                'deepseek': {'sources': 2, 'bytes': (brief_dir / 'deepseek.md').stat().st_size},
+                'google': {'sources': 1, 'bytes': (brief_dir / 'google.md').stat().st_size},
+            },
         }
 
     def test_a_brief_that_is_not_utf8_is_scored_not_raised(self, rooted: Path) -> None:

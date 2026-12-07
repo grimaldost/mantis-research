@@ -7,6 +7,16 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Added
+
+- **`retrieval_overlap` says how much each brief cited (T39a, additive half).** The block gains
+  `briefs`: `{ <substrate>: { sources, bytes } }` for every brief that was read, where `sources` is the
+  number of cited pages (counted as the pairwise scoring keys them) and `bytes` the file's size on disk.
+  A reader can now tell two briefs that cited different pages from a pair in which one brief cited
+  nothing. `pairs`, `max` and the `null` for fewer than two briefs are unchanged. The key is also in the
+  MCP result; a run recorded before this change has no `briefs` in its `run.json`, and collecting such a
+  run reports the key, rebuilt from the briefs on disk.
+
 ### Security
 
 - **The lock takes opentelemetry-api 1.45.2**, which fixes the medium-severity advisory behind Dependabot

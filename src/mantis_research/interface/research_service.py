@@ -369,20 +369,27 @@ def _retrieval_overlap(brief_dir: Path, substrates: Sequence[str]) -> dict[str, 
     citing nothing. The pairs are in substrate order, with the overlap rounded
     to three places and ``max`` the highest of them. The pure counting is
     ``core/retrieval_overlap.py``; this is the part that reads the files.
+
+    ``briefs`` says, for each brief that was read, how many pages it cited
+    (``sources``) and how large the file is (``bytes``), so a reader can tell
+    two briefs that cited different pages from one that cited nothing.
     """
     cited: list[tuple[str, frozenset[str]]] = []
+    briefs: dict[str, dict[str, int]] = {}
     for substrate in substrates:
         try:
-            text = (brief_dir / f'{substrate}.md').read_text(encoding='utf-8', errors='replace')
+            raw = (brief_dir / f'{substrate}.md').read_bytes()
         except OSError:
             continue
-        cited.append((substrate, extract_urls(text)))
+        urls = extract_urls(raw.decode('utf-8', errors='replace'))
+        cited.append((substrate, urls))
+        briefs[substrate] = {'sources': len(urls), 'bytes': len(raw)}
     if len(cited) < 2:
         return None
     pairs = [
         {'a': a, 'b': b, 'jaccard': round(score, 3)} for a, b, score in pairwise_jaccard(cited)
     ]
-    return {'pairs': pairs, 'max': max(pair['jaccard'] for pair in pairs)}
+    return {'pairs': pairs, 'max': max(pair['jaccard'] for pair in pairs), 'briefs': briefs}
 
 
 def read_run_record(run_dir: Path) -> dict[str, Any]:
