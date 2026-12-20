@@ -11,6 +11,11 @@ is refused by the stub and logged.
 The test home is built the way toolframe builds its own: home, configuration, data, state, cache
 and temporary folders of its own, the stub as opencode's one provider, an allow-list environment.
 One ``OpencodeCliAdapter`` gets that environment through its constructor and drives every stage.
+The adapter adds this process's environment beneath the constructor's, so the test leaves its own
+process only the allow-list's names for the run: the child gets the allow-list and nothing else,
+and none of its values names the real user profile. Around the run, the real user's opencode
+folders are compared by listing and ``os.stat`` alone (no file in them is opened): nothing there
+may change.
 The stub picks a conversation by the ``[toolframe-conv:NAME]`` token in a request's first user
 message and the step by the number of assistant turns the request already holds, so each stage's
 prompt template carries a token and each script writes the file at the absolute path the stage's
@@ -26,7 +31,9 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -55,7 +62,7 @@ from mantis_research.interface.stages.journal_passes import JournalPassesStage
 from mantis_research.interface.stages.synthesis import SynthesisStage
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 #: What the live test needs; any one missing skips the module.
 LIVE_VARIABLES = (
@@ -86,6 +93,20 @@ OFFERABLE = {
     'WebFetch': frozenset({'webfetch'}),
 }
 ALWAYS_OFFERED = frozenset({'skill'})
+
+#: The real user's opencode folders under the profile, compared before and after the run by listing
+#: and ``os.stat`` alone.
+REAL_OPENCODE_FOLDERS = (
+    ('.config', 'opencode'),
+    ('.local', 'share', 'opencode'),
+    ('.local', 'state', 'opencode'),
+    ('.cache', 'opencode'),
+)
+#: How long to wait, after the last stage, for every process of the test's binary to exit.
+PROCESS_WAIT_S = 30.0
+#: Variables harness_env adds for a shell that runs uv. No stage has a shell, and their values name
+#: folders of the real profile (uv's cache and interpreters), so the child does not get them.
+UV_FOLDERS = ('UV_PYTHON', 'UV_CACHE_DIR', 'UV_PYTHON_INSTALL_DIR')
 
 BATCH = 'opencode-e2e'
 TOPIC_ID = '1'
@@ -134,16 +155,84 @@ def toolframe(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
             del sys.modules[name]
 
 
-def _keep_isolation(monkeypatch: pytest.MonkeyPatch, homes: Any) -> None:
-    """Drop from this process what would undo the test home's isolation in the child.
+def _keep_isolation(monkeypatch: pytest.MonkeyPatch, env: Mapping[str, str]) -> None:
+    """Leave this process only the names the test home's allow-list sets, for the test's duration.
 
-    The adapter gives its child this process's environment plus the constructor's, so a name the
-    test home's allow-list leaves out still reaches opencode: an inherited ``OPENCODE_*``
-    configuration, or a credential. Both are removed for the test's duration.
+    The adapter gives its child this process's environment plus the constructor's, so any name the
+    allow-list leaves out would still reach opencode: the real profile's folders (``HOMEDRIVE``,
+    ``HOMEPATH``), an inherited ``OPENCODE_*`` configuration, a credential, a parent session's
+    variables. With every other name gone, the child gets exactly the allow-list.
     """
-    for name, value in list(os.environ.items()):
-        if name.upper().startswith('OPENCODE_') or homes.environment_problems({name: value}):
+    for name in list(os.environ):
+        if name not in env:
             monkeypatch.delenv(name)
+
+
+def _names_folder(value: str, folder: Path) -> bool:
+    """Whether ``value``, or one of its ``os.pathsep``-separated parts, is ``folder`` or below."""
+    root = str(folder).replace('\\', '/').rstrip('/').lower()
+    for part in value.split(os.pathsep):
+        path = part.replace('\\', '/').rstrip('/').lower()
+        if path == root or path.startswith(f'{root}/'):
+            return True
+    return False
+
+
+def _stat_tree(folders: list[Path]) -> dict[str, tuple[int, int] | None]:
+    """Every entry under ``folders`` (each folder itself included) to its size and modification
+    time, by listing and ``os.stat`` alone: no file is opened. ``None`` for an absent folder."""
+    found: dict[str, tuple[int, int] | None] = {}
+    for root in folders:
+        if not root.is_dir():
+            found[root.as_posix()] = None
+            continue
+        paths = [root]
+        for folder, dirs, files in os.walk(root):
+            paths += [Path(folder) / name for name in (*dirs, *files)]
+        for path in paths:
+            try:
+                st = os.lstat(path)
+            except OSError:
+                found[path.as_posix()] = None
+                continue
+            found[path.as_posix()] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
+def _binary_pids(binary: str) -> list[int]:
+    """The processes now running ``binary``, read from Win32_Process through Windows PowerShell."""
+    shell = Path(os.environ['SYSTEMROOT']) / 'System32' / 'WindowsPowerShell' / 'v1.0'
+    query = (
+        f'Get-CimInstance Win32_Process -Filter "Name=\'{Path(binary).name}\'" '
+        '| Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress'
+    )
+    done = subprocess.run(  # noqa: S603 — a fixed, read-only query
+        [str(shell / 'powershell.exe'), '-NoProfile', '-NonInteractive', '-Command', query],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    rows = json.loads(done.stdout or '[]')
+    rows = [rows] if isinstance(rows, dict) else rows
+    wanted = os.path.normcase(os.path.abspath(binary))
+    return [
+        int(row['ProcessId'])
+        for row in rows
+        if row.get('ExecutablePath')
+        and os.path.normcase(os.path.abspath(row['ExecutablePath'])) == wanted
+    ]
+
+
+def _wait_for_exit(binary: str) -> tuple[list[int], float]:
+    """Poll for processes of ``binary`` until none is left or ``PROCESS_WAIT_S`` has passed; the
+    ones left and the seconds waited."""
+    start = time.monotonic()
+    pids = _binary_pids(binary)
+    while pids and time.monotonic() - start < PROCESS_WAIT_S:
+        time.sleep(1.0)
+        pids = _binary_pids(binary)
+    return pids, round(time.monotonic() - start, 1)
 
 
 # ── reading the stub's log ────────────────────────────────────────
@@ -211,6 +300,11 @@ async def test_the_family_runs_end_to_end_on_opencode(
 ) -> None:
     homes, shims, stub_model = toolframe.homes, toolframe.shims, toolframe.stub_model
     binary = os.environ['MANTIS_TEST_OPENCODE_BINARY']
+    # The real profile, read before anything here changes the environment, and its opencode
+    # folders as they are before any opencode starts.
+    real_profile = Path(os.environ.get('USERPROFILE') or Path.home())
+    real_folders = [real_profile.joinpath(*parts) for parts in REAL_OPENCODE_FOLDERS]
+    real_before = _stat_tree(real_folders)
 
     # Runtime data under the test's folder; the Claude alias the stages resolve to is replaced by
     # the stub's model through the setting, as on a machine whose batch configs name Claude.
@@ -280,25 +374,43 @@ async def test_the_family_runs_end_to_end_on_opencode(
     try:
         homes.write_opencode_config(home, stub.url)
         shim = shims.install(home.dir / 'shim')
+        roaming, local = home.dir / 'appdata' / 'Roaming', home.dir / 'appdata' / 'Local'
+        roaming.mkdir(parents=True)
+        local.mkdir(parents=True)
         # toolframe's allow-list environment: every home, configuration, data and temporary
-        # folder inside the test home, every proxy at the stub. TMPDIR is added, since the child
-        # also inherits this process's own.
+        # folder inside the test home, every proxy at the stub. toolframe keeps APPDATA and
+        # LOCALAPPDATA real (its homes share uv's interpreters there); this test moves them, and
+        # the profile's HOMEDRIVE and HOMEPATH, into the test home too, with TMPDIR beside TEMP.
         env = homes.harness_env(
             home,
             harness='opencode',
             stub_url=stub.url,
             path=homes.harness_path(shim, powershell=False),
-            extra={'TMPDIR': str(home.tmp)},
+            extra={
+                'TMPDIR': str(home.tmp),
+                'APPDATA': str(roaming),
+                'LOCALAPPDATA': str(local),
+                'HOMEDRIVE': home.profile.drive,
+                'HOMEPATH': str(home.profile)[len(home.profile.drive) :],
+            },
+            # harness_env requires TOOLFRAME_PYTHON for UV_PYTHON, which is dropped below.
             environ={
                 **os.environ,
                 'TOOLFRAME_PYTHON': os.environ.get('TOOLFRAME_PYTHON') or sys.executable,
             },
         )
-        _keep_isolation(monkeypatch, homes)
+        for name in UV_FOLDERS:
+            env.pop(name, None)
+        _keep_isolation(monkeypatch, env)
         adapter = OpencodeCliAdapter(binary, env=env)
-        child_env = adapter._child_env()
-        assert homes.environment_problems(child_env) == []
-        assert {k: child_env[k] for k in env} == env, 'the test home does not reach the child'
+        # The child gets the allow-list and nothing else, and no value of it names the real
+        # profile. No exception is needed: the binary travels on the command line, not here.
+        assert adapter._child_env() == env, 'the child gets more than the allow-list'
+        assert homes.environment_problems(env) == []
+        # HOMEPATH names a folder without its drive, so the profile is looked for both ways.
+        marks = (real_profile, Path(str(real_profile)[len(real_profile.drive) :]))
+        named = {k: v for k, v in env.items() if any(_names_folder(v, m) for m in marks)}
+        assert named == {}, f'the child environment names the real profile: {named}'
 
         cfg = load_batch_config(
             {
@@ -372,6 +484,37 @@ async def test_the_family_runs_end_to_end_on_opencode(
     finally:
         stub.stop()
         stub_model.ensure_log(log_path)
+        # The adapter waited for each child; anything the children left running gets
+        # PROCESS_WAIT_S to exit before the real folders are read again.
+        left, waited = _wait_for_exit(binary)
+        real_after = _stat_tree(real_folders)
+        changed = sorted(
+            name
+            for name in real_before.keys() | real_after.keys()
+            if real_before.get(name) != real_after.get(name)
+        )
+        databases = [(f / 'opencode.db').as_posix() for f in real_folders]
+        databases = [f'{db}{suffix}' for db in databases for suffix in ('', '-wal', '-shm')]
+        record = {
+            'real_folders': [f.as_posix() for f in real_folders],
+            'entries_before': len(real_before),
+            'entries_after': len(real_after),
+            'changed': {name: [real_before.get(name), real_after.get(name)] for name in changed},
+            'databases': {
+                db: [real_before.get(db), real_after.get(db)]
+                for db in databases
+                if db in real_before or db in real_after
+            },
+            'binary_processes_left': left,
+            'waited_s': waited,
+        }
+        (tmp_path / 'real-opencode-folders.json').write_text(
+            json.dumps(record, indent=2) + '\n', encoding='utf-8'
+        )
+
+    # Nothing in the real user's opencode folders changed: no entry appeared, went or changed its
+    # size or modification time.
+    assert changed == [], f'the real opencode folders changed: {record["changed"]}'
 
     # Each stage's file is the one its script wrote, and the stage reported success.
     for path, text in (
@@ -470,8 +613,9 @@ async def test_the_family_runs_end_to_end_on_opencode(
         assert 'OUTSIDE-MARKER' not in refused[0]
     assert not not_granted.exists()
 
-    # opencode kept its data in the test home.
+    # opencode kept its data in the test home, and the child's environment stayed the allow-list.
     assert home.opencode_db.is_file()
+    assert adapter._child_env() == env
 
 
 def test_the_setting_selects_the_adapter_the_family_ran_on(
