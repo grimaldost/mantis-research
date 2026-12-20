@@ -25,6 +25,7 @@ re-deriving decisions.
 | [0010](0010-one-progress-surface.md) | `mantis status` folds into `mantis monitor --snapshot`: one progress surface, not two shapes of the same question. | Accepted |
 | [0011](0011-two-outcomes-per-synthesis-run.md) | A synthesis attempt reports two outcomes — the synthesis document and the epistemic sidecar — so a failed derived artifact never retracts one that was produced. | Accepted |
 | [0012](0012-one-search-index-per-substrate.md) | Each research substrate reads a different web-search index (native where the vendor has it, otherwise a distinct OpenRouter engine), and the run records the engines and the measured overlap of the briefs' cited pages. | Accepted |
+| [0013](0013-opencode-as-a-second-local-agent.md) | The synthesis family drives the local agent `MANTIS_LOCAL_AGENT` names: the Claude CLI by default, or opencode's headless mode through a second adapter behind one Protocol; `claude` and `claude-prior` stay on the Claude CLI. Amends ADR-0009's local-first line. | Accepted |
 
 ## Writing a new ADR
 
