@@ -308,3 +308,30 @@ class TestTheChildDoesNotInheritTheCallersProject:
         cwds = await self._spawn_cwds(tmp_path, monkeypatch, calls=2)
         assert cwds[0] is not None
         assert cwds[0] == cwds[1]
+
+
+class TestTheSpawnIsUnchangedByASecondLocalAgent:
+    """The shared runner gained ``env`` and ``stdin_text``; the Claude spawn uses neither.
+
+    Without them the child inherits this process's environment and gets no standard input, as it
+    always has. Passing either, even as ``None``, would make the Claude spawn depend on defaults it
+    never chose.
+    """
+
+    async def test_the_claude_adapter_passes_neither(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mantis_research.interface.adapters._subprocess import StreamResult
+
+        seen: list[dict[str, object]] = []
+
+        async def record(_cmd, transcript, **kw):
+            seen.append(kw)
+            return StreamResult(exit_code=0, output='', timed_out=False)
+
+        monkeypatch.setattr('mantis_research.interface.adapters.claude_cli.run_streaming', record)
+        opts = ClaudeCliOptions(model='m', session_id='s')
+        await ClaudeCliAdapter(binary='/fake/claude').run('p', opts, tmp_path / 'tx.log')
+        (kwargs,) = seen
+        assert 'env' not in kwargs
+        assert 'stdin_text' not in kwargs

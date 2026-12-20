@@ -6,10 +6,15 @@ run is a gate that cannot fail; these tests are what make the gate able to.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import httpx
 import pytest
 
-from tests.hermetic import SPAWN_OPT_IN, LiveProviderReachedError
+from tests.hermetic import SPAWN_OPT_IN, LiveProviderReachedError, spawn_seams
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_the_guard_refuses_a_live_http_send() -> None:
@@ -41,5 +46,28 @@ def test_the_spawn_opt_in_list_is_exactly_the_tests_about_spawning() -> None:
         'tests/unit/test_child_watchdog.py',
         'tests/unit/test_claude_cli_adapter.py',
         'tests/unit/test_local_seat_precondition.py',
+        'tests/unit/test_opencode_cli_adapter.py',
     }
     assert expected == SPAWN_OPT_IN
+
+
+def test_the_opencode_adapters_spawn_is_a_guarded_seam() -> None:
+    assert 'mantis_research.interface.adapters.opencode_cli.run_streaming' in set(spawn_seams())
+
+
+@pytest.mark.asyncio
+async def test_the_guard_refuses_an_opencode_turn(tmp_path: Path) -> None:
+    # A provider/model id and a fresh session, so no refusal of the adapter's own returns first.
+    from mantis_research.interface.adapters.claude_cli import ClaudeCliOptions
+    from mantis_research.interface.adapters.opencode_cli import OpencodeCliAdapter
+
+    adapter = OpencodeCliAdapter(binary=str(tmp_path / 'opencode'))
+    options = ClaudeCliOptions(model='stub/stub-model', session_id='fresh', allowed_tools=('Read',))
+    with pytest.raises(LiveProviderReachedError):
+        await adapter.run('hello', options, tmp_path / 'tx.log')
+
+
+def test_an_opencode_child_starts_in_the_tests_own_folder(tmp_path: Path) -> None:
+    from mantis_research.interface.adapters import opencode_cli
+
+    assert opencode_cli.child_workdir() == tmp_path / 'child-cwd'

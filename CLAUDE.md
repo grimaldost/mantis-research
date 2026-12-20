@@ -20,7 +20,7 @@ docs are the home — fix this file.
 src/mantis_research/
 ├── core/          # PURE logic (no I/O): state, retry, prompts, config schema
 └── interface/     # I/O adapters and entry points
-    ├── adapters/  # provider drivers (claude_cli, gemini_cli, openrouter_http)
+    ├── adapters/  # provider drivers (claude_cli, opencode_cli, gemini_cli, openrouter_http)
     ├── stages/    # one Stage per pipeline phase, binds prompt + adapter
     ├── orchestrator.py  # generic asyncio.TaskGroup runner
     └── cli/       # typer entry points
@@ -118,8 +118,12 @@ Settable in `.env`:
 
 Other env vars actually read at runtime: `OPENROUTER_API_KEY`,
 `OPENROUTER_BASE_URL`, `MANTIS_HTTP_REFERER`, `MANTIS_APP_TITLE`, `MANTIS_HOME`
-(the data root runs write under; `core/paths.py` `data_root`)
-(`core/settings.py`). `LOG_LEVEL` / `LOG_FORCE_JSON` are declared on
+(the data root runs write under; `core/paths.py` `data_root`),
+`MANTIS_LOCAL_AGENT` (`claude` | `opencode`, default `claude`: the local agent
+the synthesis family drives, ADR-0013), `MANTIS_OPENCODE_BINARY` (the native
+opencode executable; default `opencode` on the PATH) and
+`MANTIS_OPENCODE_MODEL` (the opencode `provider/model` used when a stage's
+model is a Claude alias) (`core/settings.py`). `LOG_LEVEL` / `LOG_FORCE_JSON` are declared on
 `Settings` but nothing reads them — the log level comes from `mantis research
 --log-level` (default `INFO`); `mantis run <stage>` has no level flag. See
 `.env.template`.
@@ -180,6 +184,10 @@ The tool is served to agents as a **local stdio MCP server** exposing a
   seatless/remote deployment (`ANTHROPIC_API_KEY` synthesis) is deferred
   (ADR-0009). The tool handler runs `run_research` off the event loop via
   `asyncio.to_thread` (`dispatch_stage_config` nests `asyncio.run` per stage).
+  With `MANTIS_LOCAL_AGENT=opencode` the family drives opencode's headless mode
+  instead (`interface/adapters/opencode_cli.py`, behind the `LocalAgentAdapter`
+  Protocol of `interface/adapters/local_agent.py`); `claude` and `claude-prior`
+  stay on the Claude CLI (ADR-0013).
 - **The seat is a precondition, checked before dispatch.**
   `research_service.require_local_claude_seat` probes it (through the `SeatProbe`
   Protocol) for any tier containing a `LOCAL_SEAT_STAGES` member, and raises

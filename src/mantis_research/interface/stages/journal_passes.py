@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from mantis_research.core.config import BatchConfig, TopicConfig
     from mantis_research.core.stage import RunContext
     from mantis_research.core.state import JournalPassesState
+    from mantis_research.interface.adapters.local_agent import LocalAgentAdapter
 
 log = structlog.get_logger(__name__)
 
@@ -58,13 +59,13 @@ class JournalPassesStage:
     state_subdir: str = 'journal-passes'
     output_subdir: str = 'journals'
 
-    def __init__(self, adapter: ClaudeCliAdapter | None = None) -> None:
+    def __init__(self, adapter: LocalAgentAdapter | None = None) -> None:
         self._adapter = adapter or ClaudeCliAdapter()
 
     # ── Stage Protocol ────────────────────────────────────────────
 
     async def preflight(self) -> None:
-        # ClaudeCliAdapter.preflight is synchronous.
+        # A local agent's preflight is synchronous.
         self._adapter.preflight()
 
     def is_enabled(self, topic: TopicConfig, config: BatchConfig) -> bool:

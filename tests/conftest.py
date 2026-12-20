@@ -67,8 +67,9 @@ def _no_live_provider(request: pytest.FixtureRequest, monkeypatch: pytest.Monkey
     2. No HTTP send. ``httpx.Client.send`` is the single funnel every request
        method reaches, so patching it covers ``get``/``post``/streaming alike
        without the tests having to know which one a caller used.
-    3. No child spawn — for the Claude runner and, separately, for the Gemini
-       adapter's own inlined copy of the loop.
+    3. No child spawn — for the shared runner, where the Claude and opencode
+       adapters each look it up, and, separately, for the Gemini adapter's own
+       inlined copy of the loop.
 
     A test that is *about* a seam requests ``allow_child_spawn``; the list of
     modules that legitimately do is pinned in :mod:`tests.hermetic`.
@@ -94,6 +95,9 @@ def _child_workdir_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pa
     workdir = tmp_path / 'child-cwd'
     monkeypatch.setattr(
         'mantis_research.interface.adapters.claude_cli.child_workdir', lambda: workdir
+    )
+    monkeypatch.setattr(
+        'mantis_research.interface.adapters.opencode_cli.child_workdir', lambda: workdir
     )
     return workdir
 

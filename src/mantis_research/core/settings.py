@@ -12,6 +12,8 @@ Usage::
 
 from __future__ import annotations
 
+from typing import Literal
+
 # SecretStr must be imported at runtime (not in TYPE_CHECKING) because
 # pydantic-settings introspects the annotation at __init__ time.
 from pydantic import SecretStr  # noqa: TC002 — runtime use, not just typing
@@ -47,6 +49,17 @@ class Settings(BaseSettings):
     # versioned cache uses ~/.mantis, and an installed tool uses the working
     # directory (core/paths.py `data_root`).
     MANTIS_HOME: str | None = None
+
+    # The local agent the synthesis family drives (ADR-0013): the Claude CLI by
+    # default, or opencode's headless mode. The `claude` research stage and the
+    # `claude-prior` baseline stay on the Claude CLI whatever this says.
+    MANTIS_LOCAL_AGENT: Literal['claude', 'opencode'] = 'claude'
+    # The native opencode executable. Unset: `opencode` on the PATH, which on a
+    # Windows npm install is a `.cmd` shim the adapter refuses.
+    MANTIS_OPENCODE_BINARY: str | None = None
+    # The opencode `provider/model` id a stage uses when its own model is a
+    # Claude alias (`opus`), which opencode cannot resolve.
+    MANTIS_OPENCODE_MODEL: str | None = None
 
     model_config = SettingsConfigDict(
         env_file='.env',

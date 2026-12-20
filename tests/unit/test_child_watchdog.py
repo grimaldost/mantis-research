@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import signal
 import sys
@@ -292,6 +293,83 @@ class TestTheChildGetsNoStdin:
         assert "''" in result.output
 
 
+class TestTheChildCanBeGivenInput:
+    """``stdin_text``: a prompt on standard input instead of the command line.
+
+    opencode reads its prompt from standard input when no message argument is given, and that
+    is the only route that delivers it once and byte-exact: after ``--`` it arrives twice, and as
+    an argument a dash-led prompt prints the help text and the command line caps at 32,766
+    characters on Windows. The text is written from a task beside the reader, so a child that
+    writes before it has read everything never blocks the runner.
+    """
+
+    #: Non-ASCII letters, an emoji, quotes, backslashes, a newline and a leading dash.
+    _SPECIAL = (
+        '-leading dash, "double" and \'single\' quotes, C:\\back\\slashes,\nação, 日本語, 🦐 end'
+    )
+
+    async def test_the_child_reads_the_texts_utf8_bytes(self, tmp_path: Path) -> None:
+        script = 'import sys; sys.stdout.write(sys.stdin.buffer.read().hex()); sys.stdout.flush()'
+        result = await _run(script, tmp_path, 30.0, stdin_text=self._SPECIAL)
+        assert result.exit_code == 0
+        assert result.output.strip() == self._SPECIAL.encode('utf-8').hex()
+
+    async def test_a_child_that_writes_before_it_reads_does_not_block(self, tmp_path: Path) -> None:
+        # One megabyte out before one megabyte in: a runner that wrote the whole input before
+        # it started reading would wait on a child that waits on it.
+        size = 1024 * 1024
+        script = (
+            'import hashlib, sys\n'
+            f"sys.stdout.write(('y' * 1023 + '\\n') * ({size} // 1024))\n"
+            'sys.stdout.flush()\n'
+            'data = sys.stdin.buffer.read()\n'
+            "sys.stdout.write('digest ' + hashlib.sha256(data).hexdigest() + '\\n')\n"
+        )
+        text = 'z' * size
+        result = await _run(script, tmp_path, 60.0, stdin_text=text)
+        assert result.exit_code == 0
+        assert result.timed_out is False
+        expected = hashlib.sha256(text.encode('utf-8')).hexdigest()
+        assert f'digest {expected}' in result.output
+
+    async def test_an_empty_text_is_an_empty_input(self, tmp_path: Path) -> None:
+        script = 'import sys; print(repr(sys.stdin.read()), flush=True)'
+        result = await _run(script, tmp_path, 30.0, stdin_text='')
+        assert result.exit_code == 0
+        assert "''" in result.output
+
+
+class TestTheChildsEnvironment:
+    """``env``: the child's whole environment when given, inheritance when not."""
+
+    _REPORT = (
+        'import os\n'
+        "print('parent-only' in os.environ.get('MANTIS_TEST_PARENT_ONLY', ''), flush=True)\n"
+        "print(os.environ.get('MANTIS_TEST_CHILD_ONLY', 'absent'), flush=True)\n"
+    )
+
+    async def test_a_given_environment_is_the_whole_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('MANTIS_TEST_PARENT_ONLY', 'parent-only')
+        # A small environment of the test's own, not a copy of this process's: a failure
+        # report prints the arguments, and this process's environment is not the test's to print.
+        env = {'MANTIS_TEST_CHILD_ONLY': 'child-only'}
+        if 'SYSTEMROOT' in os.environ:  # Windows: the interpreter needs it to start
+            env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        result = await _run(self._REPORT, tmp_path, 30.0, env=env)
+        assert result.exit_code == 0
+        assert result.output.split() == ['False', 'child-only']
+
+    async def test_no_environment_inherits_this_processs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('MANTIS_TEST_PARENT_ONLY', 'parent-only')
+        result = await _run(self._REPORT, tmp_path, 30.0)
+        assert result.exit_code == 0
+        assert result.output.split() == ['True', 'absent']
+
+
 class TestTheSeatIsNotHeldByAChildThatWillNotDie:
     """The kill must bound the wait, not just ask nicely (MANT-B63).
 
@@ -307,8 +385,14 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
     #: outlive the test session.
     _BRIEFLY_MUTE = 'import time; time.sleep(2)'
 
+    #: Mute and never reads its input, for longer than the call may take: what is left of
+    #: the input it was given can only be dropped, never delivered.
+    _MUTE_NON_READER = 'import time; time.sleep(15)'
+
     @staticmethod
-    async def _unreapable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    async def _unreapable(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str = _BRIEFLY_MUTE, **kw
+    ):
         async def dont_actually_kill(_process) -> None:
             return
 
@@ -316,7 +400,7 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
             'mantis_research.interface.adapters._subprocess._terminate', dont_actually_kill
         )
         monkeypatch.setattr('mantis_research.interface.adapters._subprocess.REAP_TIMEOUT_S', 0.4)
-        result = await _run(TestTheSeatIsNotHeldByAChildThatWillNotDie._BRIEFLY_MUTE, tmp_path, 0.3)
+        result = await _run(script, tmp_path, 0.3, **kw)
         # The runner deliberately walked away from this child; the test is
         # responsible for it, or the pipe outlives the event loop.
         if result.abandoned_pid is not None:
@@ -346,6 +430,24 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
         # clean exit, which is the one value that must never be invented here.
         result = await self._unreapable(tmp_path, monkeypatch)
         assert result.exit_code != 0
+
+    async def test_input_the_child_never_read_does_not_hold_the_call(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Megabytes of input to a child that never reads them and cannot be reaped: the
+        # pending write must be dropped when the runner gives up on the child, not waited
+        # out until the child dies (15 s here). The bound is far above the 0.3 s watchdog
+        # plus the 0.4 s reap window, so a loaded machine does not trip it.
+        start = time.monotonic()
+        result = await self._unreapable(
+            tmp_path,
+            monkeypatch,
+            script=self._MUTE_NON_READER,
+            stdin_text='x' * (4 * 1024 * 1024),
+        )
+        elapsed = time.monotonic() - start
+        assert result.abandoned_pid is not None
+        assert elapsed < 8.0, f'the call took {elapsed:.1f}s, waiting on unread input'
 
 
 class TestWorkingDirectory:
