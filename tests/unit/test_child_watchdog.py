@@ -385,8 +385,14 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
     #: outlive the test session.
     _BRIEFLY_MUTE = 'import time; time.sleep(2)'
 
+    #: Mute and never reads its input, for longer than the call may take: what is left of
+    #: the input it was given can only be dropped, never delivered.
+    _MUTE_NON_READER = 'import time; time.sleep(15)'
+
     @staticmethod
-    async def _unreapable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    async def _unreapable(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str = _BRIEFLY_MUTE, **kw
+    ):
         async def dont_actually_kill(_process) -> None:
             return
 
@@ -394,7 +400,7 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
             'mantis_research.interface.adapters._subprocess._terminate', dont_actually_kill
         )
         monkeypatch.setattr('mantis_research.interface.adapters._subprocess.REAP_TIMEOUT_S', 0.4)
-        result = await _run(TestTheSeatIsNotHeldByAChildThatWillNotDie._BRIEFLY_MUTE, tmp_path, 0.3)
+        result = await _run(script, tmp_path, 0.3, **kw)
         # The runner deliberately walked away from this child; the test is
         # responsible for it, or the pipe outlives the event loop.
         if result.abandoned_pid is not None:
@@ -424,6 +430,24 @@ class TestTheSeatIsNotHeldByAChildThatWillNotDie:
         # clean exit, which is the one value that must never be invented here.
         result = await self._unreapable(tmp_path, monkeypatch)
         assert result.exit_code != 0
+
+    async def test_input_the_child_never_read_does_not_hold_the_call(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Megabytes of input to a child that never reads them and cannot be reaped: the
+        # pending write must be dropped when the runner gives up on the child, not waited
+        # out until the child dies (15 s here). The bound is far above the 0.3 s watchdog
+        # plus the 0.4 s reap window, so a loaded machine does not trip it.
+        start = time.monotonic()
+        result = await self._unreapable(
+            tmp_path,
+            monkeypatch,
+            script=self._MUTE_NON_READER,
+            stdin_text='x' * (4 * 1024 * 1024),
+        )
+        elapsed = time.monotonic() - start
+        assert result.abandoned_pid is not None
+        assert elapsed < 8.0, f'the call took {elapsed:.1f}s, waiting on unread input'
 
 
 class TestWorkingDirectory:

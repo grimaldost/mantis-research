@@ -213,16 +213,22 @@ async def run_streaming(
 
 
 async def _feed(stdin: asyncio.StreamWriter, data: bytes) -> None:
-    """Write ``data`` to the child's standard input, then close it. Never raises.
+    """Write ``data`` to the child's standard input, then close it.
 
-    A child that exits, or is killed, before it has read everything breaks the pipe;
-    what it did read is its business, and the runner reports how it ended.
+    Never raises, except to pass on its own cancellation. A child that exits, or is
+    killed, before it has read everything breaks the pipe; what it did read is its
+    business, and the runner reports how it ended.
     """
     try:
         stdin.write(data)
         await stdin.drain()
     except OSError:  # BrokenPipeError, ConnectionResetError: the child stopped reading
         pass
+    except asyncio.CancelledError:
+        # Cancelled with a write still pending: drop it. Closing keeps the buffer, and
+        # waiting for it to close would wait for the child to read it or die.
+        stdin.transport.abort()
+        raise
     finally:
         with contextlib.suppress(OSError):
             stdin.close()
@@ -230,10 +236,12 @@ async def _feed(stdin: asyncio.StreamWriter, data: bytes) -> None:
 
 
 async def _stop_feeding(feeder: asyncio.Task[None]) -> None:
-    """End the stdin task once the child is done with its output. Never raises.
+    """End the stdin task once the runner is done with the child. Never raises.
 
-    The child has closed its output by now, so a write still pending is one it will never
-    read: cancelling it is what keeps a pipe from outliving the call.
+    By now the child has closed its output or been abandoned, so a write still pending is
+    one it may never read. Cancelling the task aborts the pipe and drops that write; a
+    plain close would keep the buffer and wait for a reader, and an abandoned child that
+    never reads would hold the call until it died.
     """
     if not feeder.done():
         feeder.cancel()
