@@ -33,6 +33,7 @@ SPAWN_OPT_IN: Final[frozenset[str]] = frozenset(
         'tests/unit/test_child_watchdog.py',
         'tests/unit/test_claude_cli_adapter.py',
         'tests/unit/test_local_seat_precondition.py',
+        'tests/unit/test_opencode_cli_adapter.py',
     }
 )
 
@@ -78,11 +79,14 @@ def spawn_seams() -> Iterator[str]:
     defined — rebinding the definition would leave every ``from … import``
     reference pointing at the original.
 
-    There are two, not one: the Gemini adapter carries its own inlined copy of
-    the streaming loop (``_run_streaming_with_env``, for the OAuth path's env
-    and cwd quirks) which never passes through the shared runner. That copy is
-    also the one with no watchdog — the same drift this wave is closing, in the
-    adapter nobody looked at.
+    The shared runner is looked up in two modules, the Claude adapter's and the
+    opencode adapter's, so each is patched by its own name. And the Gemini
+    adapter carries its own inlined copy of the streaming loop
+    (``_run_streaming_with_env``, for the OAuth path's env and cwd quirks) which
+    never passes through the shared runner. That copy is also the one with no
+    watchdog — the same drift this wave is closing, in the adapter nobody
+    looked at.
     """
     yield 'mantis_research.interface.adapters.claude_cli.run_streaming'
+    yield 'mantis_research.interface.adapters.opencode_cli.run_streaming'
     yield ('mantis_research.interface.adapters.gemini_cli.GeminiCliAdapter._run_streaming_with_env')
