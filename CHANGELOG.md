@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 pre-1.0, so changes accumulate under **Unreleased** and are cut into tagged
 releases (starting with 0.1.0).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-20
 
 ### Added
 
