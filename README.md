@@ -32,6 +32,8 @@ grounded, cross-checked research for agent consumers (see
   (`claude`) — these stages drive it against your Claude subscription. This tool
   is **local-first**: run it where an authenticated `claude` lives.
   Research-only runs (OpenRouter substrates) work without it.
+- The synthesis family can run on opencode instead; what moves there and what is lost is in
+  [docs/harness-portability.md](docs/harness-portability.md).
 
 ## Install
 
