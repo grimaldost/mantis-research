@@ -37,7 +37,9 @@ releases (starting with 0.1.0).
   adapter on a real opencode 2.2.5 binary, against toolframe's local stub model in an isolated
   test home: no real model, and no request leaves the stub. It checks each stage's file and
   success, the published sidecar, the resume, the tools offered to each stage, that a folder no
-  stage grants is refused, and the stub's log. It skips with its reason unless
+  stage grants is refused, and the stub's log. The child gets only the test home's allow-list
+  environment, and the test fails if anything in the real user's opencode folders changes during
+  the run (compared by file status alone). It skips with its reason unless
   `MANTIS_TEST_OPENCODE_BINARY`, `MANTIS_TEST_TOOLFRAME_ROOT` and `TOOLFRAME_CRAFT_COLLECTION` are
   set, as on hosted CI. `docs/harness-portability.md` says what runs on opencode, what stays on
   the Claude CLI (the `claude` research stage and the `claude-prior` baseline) and each loss with

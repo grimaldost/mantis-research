@@ -35,9 +35,14 @@ carries turn 1's messages, that the tools offered to each stage stay within the 
 folder no stage names is refused, and that no request left the stub. It runs only when
 `MANTIS_TEST_OPENCODE_BINARY` (the opencode binary), `MANTIS_TEST_TOOLFRAME_ROOT` (a toolframe
 checkout) and `TOOLFRAME_CRAFT_COLLECTION` (the checkout whose harness-kit the stub loads its
-payload builders from) are set; otherwise it skips with that reason, as on hosted CI. It removes
-any `OPENCODE_*` variable and any credential-shaped variable from its own process for its
-duration, since the child inherits that environment (see "The inherited environment" below).
+payload builders from) are set; otherwise it skips with that reason, as on hosted CI. The child
+gets only the test home's allow-list environment: since the adapter adds mantis's own environment
+beneath the constructor's (see "The inherited environment" below), the test removes every other
+variable from its own process for its duration, and checks that the child's environment equals
+the allow-list and that none of its values names the real user profile. `APPDATA`,
+`LOCALAPPDATA`, `HOMEDRIVE` and `HOMEPATH` point into the test home too. Around the run, the test
+compares the real user's opencode folders by listing and file status alone, and fails on any
+change.
 
 ## What stays on the Claude CLI
 
@@ -76,8 +81,9 @@ to `websearch`, WebFetch to `webfetch`; a tool outside it raises before anything
   permission is `edit` is inferred from those two runs. A deny of `opencode_worktree_remove` by
   name was accepted and did not remove it (measured).
 - **`opencode_worktree_remove` is opencode's own tool**, offered with Write, and what it can reach
-  was not measured. It runs in the child's working folder, mantis's fixed `~/.mantis/child-cwd`,
-  which holds nothing; that this bounds what it can act on is inferred.
+  was not measured. That it runs in the child's working folder, mantis's fixed
+  `~/.mantis/child-cwd`, which holds nothing, is inferred, and so is that this bounds what it can
+  act on.
 - **Folders.** An `external_directory` allow for `<folder>/*` after the deny opens that folder and
   its subfolders and refuses any other (measured). The end-to-end test is the first run of the
   adapter's exact list: a write and a read in a folder none of the stage's `add_dirs` names were
@@ -125,23 +131,24 @@ between its step's start and its tool event; every event reached the reader 13 t
 own timestamp, so nothing is buffered. A text part arrives as one event at its end; a long
 generation could not be timed with the stub, which answers at once. So one part longer than the
 idle timeout (`child_idle_timeout_minutes`, 10 by default), its generation and its tool run
-together, is killed as silent, as a Claude message that long would be.
+together, is killed as silent, as a Claude message that long would be (read: both adapters run
+their child through the same spawn and its silence watchdog).
 
 ### Web search and fetch
 
-Falsification allows web search and fetch. They exist on opencode only where the provider offers
-them. In the test home the default agent was offered `websearch` and `webfetch`, and so was a
-per-call agent that allows them (measured); neither was called, since a call would have tried to
-leave the stub.
+Falsification allows web search and fetch. In the test home, with the stub as the only provider,
+the default agent was offered `websearch` and `webfetch`, and so was a per-call agent that allows
+them (measured). Neither was called, since a call would have tried to leave the stub: whether a
+call works, and through what service it goes, was not measured.
 
 ### A killed run
 
 A run killed mid-turn exits 1, under `Popen.terminate()` and under `taskkill /T /F` alike: a code
-the killer sets on Windows, so the exit code cannot tell a killed run from an opencode error; the
-adapter tells them apart by the spawn's own record of the kill, as the Claude adapter does
-(measured). The shell tool's inner bash grandchild was alive right after the kill and gone 40 s
-later; when it ended was not observed (measured). No stage of the family allows a shell tool
-(read), so a grandchild of that kind needs a configuration that adds one.
+the killer sets on Windows, so the exit code cannot tell a killed run from an opencode error
+(measured). The adapter tells them apart by the spawn's own record of the kill, as the Claude
+adapter does (read). The shell tool's inner bash grandchild was alive right after the kill and
+gone 40 s later; when it ended was not observed (measured). No stage of the family allows a shell
+tool (read), so a grandchild of that kind needs a configuration that adds one.
 
 ### Cost
 
