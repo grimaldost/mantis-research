@@ -7,6 +7,17 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Added
+
+- **A parser for opencode's headless event stream.** `core/opencode_stream.py` reads the JSON lines
+  `opencode run --format json` writes (opencode 2.2.5) into a summary: the prose a failure classifier
+  may read (text parts, error messages and lines that are not JSON, never a tool's output), the text
+  of the last step, whether the turn failed (an `error` event, or a last step that did not finish with
+  reason `stop`, which is what a killed child leaves), the summed step cost, opencode's own session id
+  (flagged when the events disagree) and the number of steps. It is pure and never raises. Recorded
+  streams from opencode 2.2.5 against a local stub model are pinned under `tests/data/opencode/`.
+  Nothing calls it yet: it is the response contract an opencode adapter will read.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

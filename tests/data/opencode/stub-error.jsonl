@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1797723531650,"sessionID":"ses_d6f53d76effevfmeapsRRBPJQB","part":{"id":"prt_290ac29820016VFklAaP20VD4w","sessionID":"ses_d6f53d76effevfmeapsRRBPJQB","messageID":"msg_290ac296e001HDqIy9DetZzROt","type":"step-start"}}
+{"type":"error","timestamp":1797723531652,"sessionID":"ses_d6f53d76effevfmeapsRRBPJQB","error":{"type":"provider.invalid-request","message":"stub: no such path","status":404,"response":{"body":"{\"error\": {\"message\": \"stub: no such path\", \"type\": \"not_found\"}}"}}}
