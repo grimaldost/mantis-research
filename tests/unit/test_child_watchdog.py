@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import signal
 import sys
@@ -290,6 +291,83 @@ class TestTheChildGetsNoStdin:
         result = await _run(script, tmp_path, 5.0)
         assert result.exit_code == 0
         assert "''" in result.output
+
+
+class TestTheChildCanBeGivenInput:
+    """``stdin_text``: a prompt on standard input instead of the command line.
+
+    opencode reads its prompt from standard input when no message argument is given, and that
+    is the only route that delivers it once and byte-exact: after ``--`` it arrives twice, and as
+    an argument a dash-led prompt prints the help text and the command line caps at 32,766
+    characters on Windows. The text is written from a task beside the reader, so a child that
+    writes before it has read everything never blocks the runner.
+    """
+
+    #: Non-ASCII letters, an emoji, quotes, backslashes, a newline and a leading dash.
+    _SPECIAL = (
+        '-leading dash, "double" and \'single\' quotes, C:\\back\\slashes,\nação, 日本語, 🦐 end'
+    )
+
+    async def test_the_child_reads_the_texts_utf8_bytes(self, tmp_path: Path) -> None:
+        script = 'import sys; sys.stdout.write(sys.stdin.buffer.read().hex()); sys.stdout.flush()'
+        result = await _run(script, tmp_path, 30.0, stdin_text=self._SPECIAL)
+        assert result.exit_code == 0
+        assert result.output.strip() == self._SPECIAL.encode('utf-8').hex()
+
+    async def test_a_child_that_writes_before_it_reads_does_not_block(self, tmp_path: Path) -> None:
+        # One megabyte out before one megabyte in: a runner that wrote the whole input before
+        # it started reading would wait on a child that waits on it.
+        size = 1024 * 1024
+        script = (
+            'import hashlib, sys\n'
+            f"sys.stdout.write(('y' * 1023 + '\\n') * ({size} // 1024))\n"
+            'sys.stdout.flush()\n'
+            'data = sys.stdin.buffer.read()\n'
+            "sys.stdout.write('digest ' + hashlib.sha256(data).hexdigest() + '\\n')\n"
+        )
+        text = 'z' * size
+        result = await _run(script, tmp_path, 60.0, stdin_text=text)
+        assert result.exit_code == 0
+        assert result.timed_out is False
+        expected = hashlib.sha256(text.encode('utf-8')).hexdigest()
+        assert f'digest {expected}' in result.output
+
+    async def test_an_empty_text_is_an_empty_input(self, tmp_path: Path) -> None:
+        script = 'import sys; print(repr(sys.stdin.read()), flush=True)'
+        result = await _run(script, tmp_path, 30.0, stdin_text='')
+        assert result.exit_code == 0
+        assert "''" in result.output
+
+
+class TestTheChildsEnvironment:
+    """``env``: the child's whole environment when given, inheritance when not."""
+
+    _REPORT = (
+        'import os\n'
+        "print('parent-only' in os.environ.get('MANTIS_TEST_PARENT_ONLY', ''), flush=True)\n"
+        "print(os.environ.get('MANTIS_TEST_CHILD_ONLY', 'absent'), flush=True)\n"
+    )
+
+    async def test_a_given_environment_is_the_whole_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('MANTIS_TEST_PARENT_ONLY', 'parent-only')
+        # A small environment of the test's own, not a copy of this process's: a failure
+        # report prints the arguments, and this process's environment is not the test's to print.
+        env = {'MANTIS_TEST_CHILD_ONLY': 'child-only'}
+        if 'SYSTEMROOT' in os.environ:  # Windows: the interpreter needs it to start
+            env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        result = await _run(self._REPORT, tmp_path, 30.0, env=env)
+        assert result.exit_code == 0
+        assert result.output.split() == ['False', 'child-only']
+
+    async def test_no_environment_inherits_this_processs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('MANTIS_TEST_PARENT_ONLY', 'parent-only')
+        result = await _run(self._REPORT, tmp_path, 30.0)
+        assert result.exit_code == 0
+        assert result.output.split() == ['True', 'absent']
 
 
 class TestTheSeatIsNotHeldByAChildThatWillNotDie:
