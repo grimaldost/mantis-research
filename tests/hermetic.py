@@ -26,10 +26,14 @@ if TYPE_CHECKING:
 #: Test modules allowed to drive a real spawn seam, and why. These pass an
 #: explicit fake binary (``/fake/claude``) or ``sys.executable``; they are the
 #: tests *about* the spawn, so the guard is the thing they are testing around.
+#: The one exception is the opencode end-to-end test, which starts a real
+#: opencode, but only the copy a test variable names, in a test home of its
+#: own, against a local stub model, and skips unless those variables are set.
 #: Keep this list short — every entry is a hole, and an entry that stops being
 #: needed should be removed rather than left as cover.
 SPAWN_OPT_IN: Final[frozenset[str]] = frozenset(
     {
+        'tests/integration/test_opencode_stub.py',
         'tests/unit/test_child_watchdog.py',
         'tests/unit/test_claude_cli_adapter.py',
         'tests/unit/test_local_seat_precondition.py',
