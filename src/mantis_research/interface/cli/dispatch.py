@@ -37,6 +37,7 @@ from mantis_research.core.state import (
     SynthesisState,
     TopicState,
 )
+from mantis_research.interface.adapters.opencode_cli import OpencodeCliAdapter
 from mantis_research.interface.orchestrator import Orchestrator
 from mantis_research.interface.stages.claude_prior import ClaudePriorStage
 from mantis_research.interface.stages.claude_research import ClaudeResearchStage
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
     from mantis_research.core.config import BatchConfig
     from mantis_research.core.progress import ProgressCallback
     from mantis_research.core.stage import Stage
+    from mantis_research.interface.adapters.local_agent import LocalAgentAdapter
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +66,24 @@ class StageEntry:
     state_class: type[TopicState]
     legacy_state_name: str
     legacy_output_name: str
+
+
+def _on_local_agent[S](stage_class: Callable[[LocalAgentAdapter | None], S]) -> Callable[[], S]:
+    """Build a synthesis-family stage on the local agent ``MANTIS_LOCAL_AGENT`` names (ADR-0013).
+
+    The setting is read each time a stage is built, not when the registry is. At ``claude``, the
+    default, the stage is built as before the setting existed: given no adapter, it takes its
+    default Claude adapter. At ``opencode`` it gets an opencode adapter of its own, whose session
+    map then lives as long as the stage. The ``claude`` and ``claude-prior`` stages are not built
+    through this: each is named for its substrate (ADR-0013).
+    """
+
+    def build() -> S:
+        if settings.MANTIS_LOCAL_AGENT == 'opencode':
+            return stage_class(OpencodeCliAdapter())
+        return stage_class(None)
+
+    return build
 
 
 # NOTE: ty flags Protocol-variance mismatch on stage_factory entries
@@ -91,25 +111,25 @@ STAGE_REGISTRY: dict[str, StageEntry] = {
         legacy_output_name='openrouter',
     ),
     'synthesis': StageEntry(
-        stage_factory=SynthesisStage,  # ty: ignore[invalid-argument-type]
+        stage_factory=_on_local_agent(SynthesisStage),  # ty: ignore[invalid-argument-type]
         state_class=SynthesisState,
         legacy_state_name='synthesis',
         legacy_output_name='synthesis',
     ),
     'journal-passes': StageEntry(
-        stage_factory=JournalPassesStage,  # ty: ignore[invalid-argument-type]
+        stage_factory=_on_local_agent(JournalPassesStage),  # ty: ignore[invalid-argument-type]
         state_class=JournalPassesState,
         legacy_state_name='journal-passes',
         legacy_output_name='journals',
     ),
     'falsification': StageEntry(
-        stage_factory=FalsificationStage,  # ty: ignore[invalid-argument-type]
+        stage_factory=_on_local_agent(FalsificationStage),  # ty: ignore[invalid-argument-type]
         state_class=FalsificationState,
         legacy_state_name='falsification',
         legacy_output_name='falsification',
     ),
     'evaluation': StageEntry(
-        stage_factory=EvaluationStage,  # ty: ignore[invalid-argument-type]
+        stage_factory=_on_local_agent(EvaluationStage),  # ty: ignore[invalid-argument-type]
         state_class=EvaluationState,
         legacy_state_name='evaluation',
         legacy_output_name='evaluation',

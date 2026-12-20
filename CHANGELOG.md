@@ -17,6 +17,20 @@ releases (starting with 0.1.0).
   (flagged when the events disagree) and the number of steps. It is pure and never raises. Recorded
   streams from opencode 2.2.5 against a local stub model are pinned under `tests/data/opencode/`.
   Nothing calls it yet: it is the response contract an opencode adapter will read.
+- **The synthesis family can run on opencode (ADR-0013).** A new setting, `MANTIS_LOCAL_AGENT`
+  (`claude`, the default, or `opencode`), chooses the local agent synthesis, journal passes,
+  falsification and evaluation drive; the `claude` research stage and the `claude-prior` baseline
+  stay on the Claude CLI. `interface/adapters/opencode_cli.py` drives `opencode run --standalone
+  --auto --format json` (measured on opencode 2.2.5): the prompt on standard input, every call
+  under a per-call agent carried in `OPENCODE_CONFIG_CONTENT` that denies everything and then
+  allows the stage's tools (Write maps to opencode's `edit` permission) and its `add_dirs` folders,
+  opencode's own session ids mapped to the ids the stages choose, and a resume of an id the adapter
+  did not start refused before anything spawns. `MANTIS_OPENCODE_BINARY` names the native
+  executable (a `.cmd` or `.bat` shim is refused at preflight) and `MANTIS_OPENCODE_MODEL` the
+  `provider/model` used when a stage's model is a Claude alias; effort is not passed. Both adapters
+  fill one Protocol, `interface/adapters/local_agent.py`. The shared spawn takes an optional child
+  environment and standard-input text, which the Claude adapter does not pass: with the setting
+  unset, every Claude-backed stage builds the same command line and the same spawn as before.
 
 ## [0.9.0] - 2026-12-07
 

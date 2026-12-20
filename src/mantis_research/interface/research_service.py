@@ -37,6 +37,7 @@ from mantis_research.core.progress import RunEvent, emit, seat_start_range
 from mantis_research.core.prompts import RESEARCH_REQUEST
 from mantis_research.core.retrieval_overlap import extract_urls, pairwise_jaccard
 from mantis_research.core.search_engines import assign_search_engines, shared_indexes
+from mantis_research.core.settings import settings
 from mantis_research.core.sidecar import SidecarOutcome
 from mantis_research.core.state import OpenRouterResearchState, SynthesisState
 from mantis_research.interface.seat import process_is_alive, seat_queue
@@ -71,6 +72,11 @@ LOCAL_SEAT_STAGES = frozenset(
     {'claude', 'synthesis', 'journal-passes', 'falsification', 'evaluation', 'claude-prior'}
 )
 
+#: The synthesis family: the local-seat stages that run on whichever local agent
+#: ``MANTIS_LOCAL_AGENT`` names (ADR-0013). ``claude`` and ``claude-prior`` are not
+#: in it: each is named for its substrate and stays on the Claude CLI.
+LOCAL_AGENT_STAGES = frozenset({'synthesis', 'journal-passes', 'falsification', 'evaluation'})
+
 
 #: Observed wall-clock of the research stage, in minutes (low, high), for the
 #: default three substrates. A topic's substrates run one after another, so
@@ -96,6 +102,7 @@ def require_local_claude_seat(
     *,
     stages: Sequence[str],
     probe: SeatProbe | None = None,
+    agent_probe: SeatProbe | None = None,
 ) -> None:
     """Refuse the run up front if its tier needs a local seat it cannot have.
 
@@ -111,8 +118,15 @@ def require_local_claude_seat(
     work by other means: the failure this guards is a precondition of the
     deployment, and a run that cannot produce a sidecar must stop before it
     spends rather than return what it managed to buy.
+
+    With ``MANTIS_LOCAL_AGENT=opencode`` the family's stages need opencode instead,
+    probed through ``agent_probe`` (an ``OpencodeCliAdapter`` by default); ``claude``
+    and ``claude-prior`` still need the seat. At the default nothing here changes.
     """
     needed = [s for s in stages if s in LOCAL_SEAT_STAGES]
+    if settings.MANTIS_LOCAL_AGENT == 'opencode':
+        _require_local_agent([s for s in needed if s in LOCAL_AGENT_STAGES], agent_probe)
+        needed = [s for s in needed if s not in LOCAL_AGENT_STAGES]
     if not needed:
         return
     if probe is None:
@@ -121,17 +135,46 @@ def require_local_claude_seat(
         from mantis_research.interface.adapters.claude_cli import ClaudeCliAdapter
 
         probe = ClaudeCliAdapter()
+    # Who drives the seat: the family, at the default; with the family on opencode,
+    # only the stages named for the Claude CLI (ADR-0013).
+    drivers = (
+        "These stages drive the machine's authenticated `claude` CLI (ADR-0013)"
+        if settings.MANTIS_LOCAL_AGENT == 'opencode'
+        else "The synthesis family drives the machine's authenticated `claude` CLI (ADR-0009)"
+    )
     try:
         probe.preflight()
     except RuntimeError as exc:
         msg = (
             f'this run needs the local claude CLI seat for {", ".join(needed)}, '
             f'and that seat is not usable: {exc}. '
-            f"The synthesis family drives the machine's authenticated `claude` "
-            f'CLI (ADR-0009), so the run is refused before it spends anything on '
+            f'{drivers}, so the run is refused before it spends anything on '
             f'research it could not synthesise. Fix the seat (`claude auth login`, '
             f'no --console) and re-run, or pass dry_run to exercise the '
             f'orchestration offline.'
+        )
+        raise LocalSeatUnavailableError(msg) from exc
+
+
+def _require_local_agent(needed: Sequence[str], probe: SeatProbe | None) -> None:
+    """Refuse the run up front if the family's stages need an opencode that cannot run."""
+    if not needed:
+        return
+    if probe is None:
+        # Imported at call time, as the Claude adapter is above.
+        from mantis_research.interface.adapters.opencode_cli import OpencodeCliAdapter
+
+        probe = OpencodeCliAdapter()
+    try:
+        probe.preflight()
+    except RuntimeError as exc:
+        msg = (
+            f'this run needs the local opencode CLI for {", ".join(needed)}, '
+            f'and it is not usable: {exc}. '
+            f'MANTIS_LOCAL_AGENT=opencode drives the synthesis family through opencode '
+            f'(ADR-0013), so the run is refused before it spends anything on research it '
+            f'could not synthesise. Point MANTIS_OPENCODE_BINARY at the native opencode '
+            f'executable and re-run, or pass dry_run to exercise the orchestration offline.'
         )
         raise LocalSeatUnavailableError(msg) from exc
 
