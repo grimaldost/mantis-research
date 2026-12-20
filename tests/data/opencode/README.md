@@ -16,10 +16,17 @@ The command line, with placeholders:
 opencode run --standalone --auto --format json --model stub/stub-model "<prompt>"
 ```
 
-and, for the second turn of a resumed session:
+for the second turn of a resumed session:
 
 ```text
 opencode run --standalone --auto --format json --model stub/stub-model --session <session id> "<prompt>"
+```
+
+and, for the turn the model endpoint ends with an error (`stub-error.jsonl`), with a second provider,
+`broken`, whose base URL names a path the stub answers with 404:
+
+```text
+opencode run --standalone --auto --format json --model broken/stub-model "<prompt>"
 ```
 
 `<prompt>` carries the stub's conversation token, which selects the script the stub answers with.

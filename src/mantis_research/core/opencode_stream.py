@@ -5,7 +5,8 @@ with ``type``, ``timestamp`` and ``sessionID``. A turn is a series of steps: ``s
 one, ``text`` and ``tool_use`` events carry its parts in a ``part`` object, and ``step_finish``
 closes it with ``part.reason`` (``tool-calls`` when the model asked for a tool, ``stop`` when it
 answered), ``part.cost`` and ``part.tokens``. A failure is an ``error`` event whose ``error`` object
-carries a ``message``. The session id is opencode's own (``ses_`` followed by letters).
+carries a ``message``. The session id is opencode's own (``ses_`` followed by letters and
+digits).
 
 This module does for that stream what :mod:`mantis_research.core.cli_stream` does for the Claude
 CLI's: it separates what the model said from how the harness said it. Only text parts, error
