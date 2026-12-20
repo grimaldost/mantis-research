@@ -43,6 +43,7 @@ def test_the_guard_is_not_catchable_by_the_orchestrators_handlers() -> None:
 def test_the_spawn_opt_in_list_is_exactly_the_tests_about_spawning() -> None:
     """Every opt-in is a hole. Pin the list so a fourth is a deliberate act."""
     expected = {
+        'tests/integration/test_opencode_stub.py',
         'tests/unit/test_child_watchdog.py',
         'tests/unit/test_claude_cli_adapter.py',
         'tests/unit/test_local_seat_precondition.py',
