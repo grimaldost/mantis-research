@@ -7,6 +7,8 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
 ### Added
 
 - **A parser for opencode's headless event stream.** `core/opencode_stream.py` reads the JSON lines
