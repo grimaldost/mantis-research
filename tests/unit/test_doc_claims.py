@@ -10,11 +10,14 @@ Two drifts a review found on 2026-10-07, one test class each:
   ``docs/backlog.md`` still listed them as open. Every item a released section
   names now needs a **Landed** row, an item landed in full leaves the open
   sections, and every row names the release that carries it.
+
+The documented ``pytest -q`` is also held to end with its counts.
 """
 
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 import typer.main
@@ -27,6 +30,12 @@ _README = _ROOT / 'README.md'
 
 def _read(path: Path) -> str:
     return path.read_text(encoding='utf-8')
+
+
+def test_the_documented_quiet_test_run_keeps_its_counts() -> None:
+    # A `-q` in addopts makes `pytest -q` quiet twice over, which drops the summary counts.
+    pytest_options = tomllib.loads(_read(_ROOT / 'pyproject.toml'))['tool']['pytest']['ini_options']
+    assert not {'-q', '-qq', '--quiet'} & set(pytest_options['addopts'].split())
 
 
 # ── commands a doc names ──────────────────────────────────────────────

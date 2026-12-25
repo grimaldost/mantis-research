@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,12 @@ def test_skill_names_fast_as_the_default_tier() -> None:
     skill = (_ROOT / 'skills' / 'research' / 'SKILL.md').read_text(encoding='utf-8')
     assert '`fast` (default)' in skill
     assert '`standard` (default)' not in skill
+
+
+def test_skill_has_no_dollar_before_a_digit() -> None:
+    # In a command or skill body, `$1` is replaced by an argument of the call.
+    skill = (_ROOT / 'skills' / 'research' / 'SKILL.md').read_text(encoding='utf-8')
+    assert re.findall(r'\$\d\S*', skill) == []
 
 
 def test_claude_md_has_mcp_plugin_section() -> None:

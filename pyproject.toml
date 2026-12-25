@@ -118,7 +118,7 @@ pretty = true
 # ── Pytest ───────────────────────────────────────────────────
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q --strict-markers"
+addopts = "-ra --strict-markers"
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"

@@ -189,8 +189,8 @@ attribution.
 For one question (defaults: Path B, journal off). Cost is almost entirely
 OpenRouter research spend — the local-seat stages add time, not metered dollars.
 
-- **Cost:** **$0.15–0.50** on the default three substrates for a focused
-  technical question; $1–6 for broad or real-time ones. Measured over 20 runs.
+- **Cost:** **0.15–0.50 USD** on the default three substrates for a focused
+  technical question; 1–6 USD for broad or real-time ones. Measured over 20 runs.
 - **Latency:** research is 5–10 min for the default three substrates (a topic's
   substrates run one after another, so the stage takes about the sum of their
   durations and each added substrate adds its own). Each local-seat turn
