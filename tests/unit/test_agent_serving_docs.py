@@ -29,9 +29,16 @@ def test_skill_has_no_dollar_before_a_digit() -> None:
     assert re.findall(r'\$\d\S*', skill) == []
 
 
-def test_claude_md_has_mcp_plugin_section() -> None:
+def test_agents_md_has_mcp_plugin_section() -> None:
+    agents_md = (_ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+    assert 'Serving agents (MCP server + plugin)' in agents_md
+
+
+def test_claude_md_imports_agents_md() -> None:
+    # Claude Code reads CLAUDE.md in place of AGENTS.md when both exist, so
+    # without this line it would lose the guide.
     claude_md = (_ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
-    assert 'Serving agents (MCP server + plugin)' in claude_md
+    assert '@AGENTS.md' in claude_md.splitlines()
 
 
 def test_review_checklist_has_mcp_contract_item() -> None:

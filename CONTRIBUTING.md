@@ -93,7 +93,7 @@ artifact trees stay readable. Details and enforcement:
   the `Stage` Protocol; a state class in `core/state.py`; one row in
   `STAGE_REGISTRY` (`interface/cli/dispatch.py`); a subcommand in
   `interface/cli/run.py`. Update the stage tables in
-  [docs/running-batches.md](docs/running-batches.md) and `CLAUDE.md`, and add
+  [docs/running-batches.md](docs/running-batches.md) and `AGENTS.md`, and add
   a playbook if the stage has a prompt.
 - **A new provider adapter** — a module under `interface/adapters/`
   implementing `ProviderAdapter`, wired into the stage that uses it.
