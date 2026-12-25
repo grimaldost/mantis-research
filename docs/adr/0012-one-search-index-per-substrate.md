@@ -65,6 +65,9 @@ wherever the engines allow it, and the run records which.**
   briefs are on disk (every dry run), otherwise the Jaccard overlap of each
   pair's cited URLs and the maximum. It uses the same pure functions as the
   synthesis prompt; reading the brief files happens in the interface layer.
+  Since [ADR-0009's amendment of 2026-12-25](0009-agent-serving-via-mcp-plugin.md),
+  a pair with a brief that cites nothing is `null`, and so is the maximum when no
+  pair was measured.
 
 Hand-written batch configs are not rewritten: they keep the engine they name.
 
@@ -114,7 +117,8 @@ Hand-written batch configs are not rewritten: they keep the engine they name.
   no sources and its `retrieval_overlap` pairs scored 0.0 with nothing to
   compare. mantis now writes the annotation citations a brief does not
   already link into a `Sources` section at its end, with Google's redirects
-  resolved to the real pages.
+  resolved to the real pages. Such a pair is now `null` rather than 0.0
+  ([ADR-0009's amendment of 2026-12-25](0009-agent-serving-via-mcp-plugin.md)).
 - The new keys are additive on every persisted surface (I4): `search_engines`
   and `retrieval_overlap` are new keys in `run.json`, the manifest and the MCP
   result. Records written before them read `search_engines` as `null`, meaning

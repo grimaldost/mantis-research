@@ -149,6 +149,23 @@ class TestRenderedRetrievalOverlap:
             'openrouter:deepseek / openrouter:google 1.00'
         ) in note
 
+    def test_a_pair_with_a_brief_that_cites_nothing_is_not_measured(
+        self, briefs: syn._Briefs, tmp_path: Path
+    ) -> None:
+        assert briefs.primary_path is not None
+        uncited = tmp_path / 'b' / 'openrouter' / '01-t' / 'google.md'
+        uncited.write_text('A claim with no link.', encoding='utf-8')
+        rendered = syn._synthesis_prompt(
+            SYNTHESIS, briefs, briefs.primary_path, tmp_path / 'synthesis.md', question='q'
+        )
+        note = rendered.split('**Independence note.**', 1)[1].split('\n', 1)[0]
+        assert (
+            'openrouter:openai / openrouter:deepseek 0.00; '
+            'openrouter:openai / openrouter:google not measured; '
+            'openrouter:deepseek / openrouter:google not measured'
+        ) in note
+        assert 'not measured when a brief cites none' in note
+
     def test_a_custom_template_without_the_placeholder_still_renders(
         self, briefs: syn._Briefs, tmp_path: Path
     ) -> None:

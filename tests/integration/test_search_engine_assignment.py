@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from mantis_research.core.config import load_batch_config
 from mantis_research.core.paths import RunDirs, topic_stem
+from mantis_research.core.retrieval_overlap import extract_urls
 from mantis_research.core.state import OpenRouterResearchState, SubsessionResult
 from mantis_research.interface import research_service
 from mantis_research.interface.cli import app
@@ -495,6 +496,54 @@ class TestRetrievalOverlap:
         )
         assert manifest['retrieval_overlap']['pairs'][0]['jaccard'] == 0.25
         assert manifest['retrieval_overlap']['max'] == 0.25
+
+    @staticmethod
+    def _overlap_of(*substrates: str) -> dict[str, Any]:
+        manifest = research_service._manifest(
+            question='q',
+            batch_name='b',
+            assurance='research',
+            slug='q',
+            substrates=list(substrates),
+            results={'openrouter': 0},
+            dry_run=False,
+            search_engines=_DEFAULT_ENGINES,
+        )
+        return manifest['retrieval_overlap']
+
+    def test_a_brief_without_links_is_left_out_of_max(self, rooted: Path) -> None:
+        self._write_briefs(
+            rooted,
+            'b',
+            {
+                'openai': '[a](https://a.example/x)',
+                'deepseek': 'A claim with no link.',
+                'google': '[c](https://c.example/z)',
+            },
+        )
+        overlap = self._overlap_of('openai', 'deepseek', 'google')
+        assert [p['jaccard'] for p in overlap['pairs']] == [None, 0.0, None]
+        assert overlap['max'] == 0.0
+
+    def test_with_no_measured_pair_max_is_null(self, rooted: Path) -> None:
+        self._write_briefs(rooted, 'b', {'openai': '[a](https://a.example/x)', 'google': ''})
+        overlap = self._overlap_of('openai', 'google')
+        assert overlap['pairs'] == [{'a': 'openai', 'b': 'google', 'jaccard': None}]
+        assert overlap['max'] is None
+        assert json.loads(json.dumps(overlap, allow_nan=False)) == overlap
+
+    def test_bare_carriage_returns_count_as_in_the_synthesis_stage(self, rooted: Path) -> None:
+        self._write_briefs(rooted, 'b', {'openai': '', 'google': ''})
+        brief_dir = RunDirs('batch', 'b').output('openrouter') / topic_stem('1', 'q')
+        for vendor in ('openai', 'google'):
+            (brief_dir / f'{vendor}.md').write_bytes(
+                b'text\r[1]: https://a.example/x\r[2]: https://b.example/y\r'
+            )
+        overlap = self._overlap_of('openai', 'google')
+        counted = len(extract_urls((brief_dir / 'openai.md').read_text(encoding='utf-8')))
+        assert counted == 2
+        assert overlap['briefs']['openai']['sources'] == counted
+        assert overlap['max'] == 1.0
 
     def test_a_substrate_whose_brief_is_missing_is_left_out(self, rooted: Path) -> None:
         self._write_briefs(

@@ -97,6 +97,27 @@ distribution layer over it.
   separate governed change (a [keel](https://github.com/grimaldost/keel) spec), where the tool schema, result shape,
   error mapping, and dry-run/timeout behavior are pinned and pre-mortemed.
 
+## Amendment (2026-12-25): a pair of briefs that could not be compared is `null`
+
+The Consequences above say the tool's result shape evolves additively. This
+amendment records a third deliberate exception.
+
+Before it, `retrieval_overlap` scored a pair 0.0 when one of its briefs linked no
+page, the same number as two briefs that linked different pages. After it, such a
+pair's `jaccard` is `null`, `max` is taken over the measured pairs and is `null`
+when there is none, and the synthesis prompt says "not measured". Retyping
+`jaccard` and `max` from a number to a number or `null` is not an additive
+change: a caller that compares them with a threshold has to handle `null` first.
+
+The old 0.0 read as "these two read different sources", the opposite of what was
+known, so a reader could count their agreement as independent confirmation. The
+same block is persisted in `run.json`, which makes this an exception to I4
+(ADR-0001) as well. Records already written keep their 0.0 and are not
+rewritten; collecting a finished run recomputes the block from the briefs on
+disk, so it can show `null` where the record has 0.0. The CHANGELOG marks the
+change as breaking with a **For callers:** note, and the skill says what `null`
+means.
+
 ## Amendment (2026-10-08): a research-tier result lists no synthesis or sidecar path
 
 The Consequences above say the tool's result shape evolves additively. This

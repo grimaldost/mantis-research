@@ -85,9 +85,9 @@ drops the query string and fragment, and folds scheme, `www.` and a trailing
 slash, the same key the sidecar merges citations on. It then renders the
 Jaccard overlap of each pair, primary first, for example
 `openrouter:openai / openrouter:deepseek 0.00; openrouter:openai /
-openrouter:google 0.00; openrouter:deepseek / openrouter:google 1.00`. Two
-briefs that cite no URL score 0.00. The independence note used to speak
-only of shared training substrate. In one 2026-09-27 batch, two of three
+openrouter:google 0.00; openrouter:deepseek / openrouter:google 1.00`. A pair
+with a brief that cites no URL reads `not measured`. The independence note used
+to speak only of shared training substrate. In one 2026-09-27 batch, two of three
 briefs cited the same five URLs and none of the third brief's ten, so "two of
 three agree" was one retrieval pool against another, and the synthesizer found
 that by counting links by hand.

@@ -80,22 +80,27 @@ def extract_urls(markdown: str) -> frozenset[str]:
 
 def pairwise_jaccard(
     by_label: Iterable[tuple[str, AbstractSet[str]]],
-) -> list[tuple[str, str, float]]:
+) -> list[tuple[str, str, float | None]]:
     """Jaccard overlap of every pair of URL sets, in the order given.
 
     Takes ``(label, urls)`` pairs rather than a mapping so two briefs that share
-    a label are both kept. Two empty sets score 0.0: there is no shared
-    retrieval to discount.
+    a label are both kept. A pair is measured only when both sets have a URL:
+    a brief that links nothing says nothing about what it read, so its pairs
+    score ``None`` rather than 0.0, which would read as different sources.
     """
-    pairs: list[tuple[str, str, float]] = []
+    pairs: list[tuple[str, str, float | None]] = []
     for (label_a, urls_a), (label_b, urls_b) in combinations(by_label, 2):
-        union = len(urls_a | urls_b)
-        score = len(urls_a & urls_b) / union if union else 0.0
+        score = None
+        if urls_a and urls_b:
+            score = len(urls_a & urls_b) / len(urls_a | urls_b)
         pairs.append((label_a, label_b, score))
     return pairs
 
 
-def render_overlap(pairs: Iterable[tuple[str, str, float]]) -> str:
+def render_overlap(pairs: Iterable[tuple[str, str, float | None]]) -> str:
     """One line for the prompt: ``a / b 1.00; a / c 0.00; ...``."""
-    parts = [f'{label_a} / {label_b} {score:.2f}' for label_a, label_b, score in pairs]
+    parts = [
+        f'{label_a} / {label_b} {"not measured" if score is None else f"{score:.2f}"}'
+        for label_a, label_b, score in pairs
+    ]
     return '; '.join(parts) if parts else 'no pair of briefs to compare'
