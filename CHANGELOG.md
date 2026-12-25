@@ -12,6 +12,16 @@ releases (starting with 0.1.0).
 - **`mantis --version`.** It prints the line `mantis version` prints and exits 0; before, it was a
   usage error. The subcommand stays.
 
+### Changed
+
+- **Breaking: a pair of briefs that could not be compared is `null`, not 0.0.** `retrieval_overlap`
+  scored a pair with a brief that links no page 0.0, the number two briefs with different sources
+  get. Its `jaccard` is now `null`, `max` is the highest measured pair and `null` when there is
+  none, and the synthesis prompt says "not measured". The briefs are also read as text, as the
+  synthesis stage reads them, so one with bare carriage returns counts the same sources in both
+  places. **For callers:** handle `null` in `pairs[].jaccard` and `max` before comparing them.
+  `run.json` files already written keep their 0.0; collecting a finished run recomputes the block.
+
 ### Fixed
 
 - **The sidecar turn takes the local seat and reports.** It ran without the seat lock the synthesis and

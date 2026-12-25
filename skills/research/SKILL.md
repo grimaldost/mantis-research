@@ -118,9 +118,10 @@ the sidecar's epistemic content merged in at the top level.
   { sources, bytes } } }`: the Jaccard overlap of the pages each pair of briefs
   cites (rounded to 3 places), and for each brief the number of pages it cited and
   its size in bytes. A pair near 1.0 read the same sources whatever the engines
-  were, so treat their agreement as one confirmation; a brief with `sources` 0 cited
-  nothing, so a pair that includes it scores 0.0 without the two having read
-  different pages.
+  were, so treat their agreement as one confirmation. A brief with `sources` 0 cited
+  nothing, so a pair that includes it has `jaccard` `null`: not measured, which says
+  nothing about whether the two read different pages. `max` is the highest measured
+  pair, and `null` when no pair was measured.
 - `outputs` — file **paths**: `briefs` (one per substrate), plus `synthesis` and
   `sidecar` when the synthesis stage ran, and `falsification` / `evaluation` when
   those ran. A `research`-tier result has only `briefs`: no synthesis or sidecar

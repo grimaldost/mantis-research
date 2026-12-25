@@ -106,8 +106,12 @@ class TestPairwiseJaccard:
         pairs = pairwise_jaccard([('a', {'x', 'y', 'z'}), ('b', {'y', 'z', 'w'})])
         assert pairs == [('a', 'b', 0.5)]
 
-    def test_two_empty_sets_are_zero(self) -> None:
-        assert pairwise_jaccard([('a', set()), ('b', set())]) == [('a', 'b', 0.0)]
+    def test_two_empty_sets_are_not_measured(self) -> None:
+        assert pairwise_jaccard([('a', set()), ('b', set())]) == [('a', 'b', None)]
+
+    def test_one_empty_set_leaves_only_its_own_pairs_unmeasured(self) -> None:
+        pairs = pairwise_jaccard([('a', {'x'}), ('b', set()), ('c', {'y'})])
+        assert pairs == [('a', 'b', None), ('a', 'c', 0.0), ('b', 'c', None)]
 
     def test_fewer_than_two_briefs_give_no_pair(self) -> None:
         assert pairwise_jaccard([('a', {'x'})]) == []
@@ -136,9 +140,15 @@ class TestJaccardProperties:
 
     @_TIMING_FREE
     @given(_URLS, _URLS)
-    def test_bounded(self, a: frozenset[str], b: frozenset[str]) -> None:
+    def test_bounded_when_both_cite_and_unmeasured_otherwise(
+        self, a: frozenset[str], b: frozenset[str]
+    ) -> None:
         [(_, _, score)] = pairwise_jaccard([('a', a), ('b', b)])
-        assert 0.0 <= score <= 1.0
+        if a and b:
+            assert score is not None
+            assert 0.0 <= score <= 1.0
+        else:
+            assert score is None
 
     @_TIMING_FREE
     @given(_URLS.filter(bool))
@@ -146,9 +156,10 @@ class TestJaccardProperties:
         assert pairwise_jaccard([('a', a), ('b', set(a))]) == [('a', 'b', 1.0)]
 
     @_TIMING_FREE
-    @given(_URLS, _URLS)
-    def test_disjoint_sets_are_zero(self, a: frozenset[str], b: frozenset[str]) -> None:
-        assert pairwise_jaccard([('a', a), ('b', b - a)]) == [('a', 'b', 0.0)]
+    @given(_URLS.filter(bool), _URLS)
+    def test_disjoint_non_empty_sets_are_zero(self, a: frozenset[str], b: frozenset[str]) -> None:
+        others = (b - a) or frozenset({'elsewhere'})
+        assert pairwise_jaccard([('a', a), ('b', others)]) == [('a', 'b', 0.0)]
 
     @_TIMING_FREE
     @given(st.lists(_URLS, max_size=5))
@@ -175,6 +186,10 @@ class TestRenderOverlap:
             'openrouter:google / openrouter:openai 0.33'
         )
         assert '\n' not in line
+
+    def test_an_unmeasured_pair_says_so(self) -> None:
+        line = render_overlap([('a', 'b', None), ('a', 'c', 0.0)])
+        assert line == 'a / b not measured; a / c 0.00'
 
     def test_no_pairs_says_so(self) -> None:
         assert render_overlap([]) == 'no pair of briefs to compare'

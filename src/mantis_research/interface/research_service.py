@@ -410,8 +410,10 @@ def _retrieval_overlap(brief_dir: Path, substrates: Sequence[str]) -> dict[str, 
     research stage that stopped early: there is nothing to compare. A substrate
     whose brief is absent or unreadable is left out rather than counted as
     citing nothing. The pairs are in substrate order, with the overlap rounded
-    to three places and ``max`` the highest of them. The pure counting is
-    ``core/retrieval_overlap.py``; this is the part that reads the files.
+    to three places, or ``None`` when one of the two briefs cites nothing;
+    ``max`` is the highest measured pair, ``None`` when there is none. The pure
+    counting is ``core/retrieval_overlap.py``; this is the part that reads the
+    files, as text, the way the synthesis stage does.
 
     ``briefs`` says, for each brief that was read, how many pages it cited
     (``sources``) and how large the file is (``bytes``), so a reader can tell
@@ -420,19 +422,23 @@ def _retrieval_overlap(brief_dir: Path, substrates: Sequence[str]) -> dict[str, 
     cited: list[tuple[str, frozenset[str]]] = []
     briefs: dict[str, dict[str, int]] = {}
     for substrate in substrates:
+        path = brief_dir / f'{substrate}.md'
         try:
-            raw = (brief_dir / f'{substrate}.md').read_bytes()
+            text = path.read_text(encoding='utf-8', errors='replace')
+            size = path.stat().st_size
         except OSError:
             continue
-        urls = extract_urls(raw.decode('utf-8', errors='replace'))
+        urls = extract_urls(text)
         cited.append((substrate, urls))
-        briefs[substrate] = {'sources': len(urls), 'bytes': len(raw)}
+        briefs[substrate] = {'sources': len(urls), 'bytes': size}
     if len(cited) < 2:
         return None
-    pairs = [
-        {'a': a, 'b': b, 'jaccard': round(score, 3)} for a, b, score in pairwise_jaccard(cited)
+    pairs: list[dict[str, Any]] = [
+        {'a': a, 'b': b, 'jaccard': None if score is None else round(score, 3)}
+        for a, b, score in pairwise_jaccard(cited)
     ]
-    return {'pairs': pairs, 'max': max(pair['jaccard'] for pair in pairs), 'briefs': briefs}
+    measured = [pair['jaccard'] for pair in pairs if pair['jaccard'] is not None]
+    return {'pairs': pairs, 'max': max(measured, default=None), 'briefs': briefs}
 
 
 def read_run_record(run_dir: Path) -> dict[str, Any]:
