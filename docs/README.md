@@ -43,7 +43,7 @@ This page says where everything else lives.
   old ones, never as edits.
 - **Playbooks track `core/prompts.py`.** Changing a default prompt template
   means updating the matching playbook in the same change, and vice versa.
-- **`AGENTS.md` is agent context,** and `CLAUDE.md` only imports it. It
-  compresses the operational surface for coding agents working on this repo. It
-  duplicates by design, but must stay true — when it drifts from the homes
-  above, the homes win.
+- **`AGENTS.md` is agent context,** and `CLAUDE.md` imports it. It compresses
+  the operational surface for coding agents working on this repo. It duplicates
+  by design, but must stay true — when it drifts from the homes above, the homes
+  win.
