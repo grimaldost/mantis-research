@@ -7,6 +7,8 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
 ### Added
 
 - **`mantis --version`.** It prints the line `mantis version` prints and exits 0; before, it was a
