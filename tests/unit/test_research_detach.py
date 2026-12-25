@@ -1165,6 +1165,43 @@ class TestAFinishedRunRecordsItsSeatTurn:
         assert record['stages']['openrouter']['exit_code'] == 0
 
 
+class TestTheSidecarAloneDoesNotRecordASeatTurn:
+    def test_its_acquisition_ends_the_wait_and_records_no_time(
+        self, rooted: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A resume that only re-enters the sidecar: recording its acquisition
+        # would put a short turn into the median of seat turns.
+        monkeypatch.setattr(
+            'mantis_research.interface.research_service.require_local_claude_seat',
+            lambda **_: None,
+        )
+        record_path = rooted / 'outputs_root' / 'sidecar-run' / 'run.json'
+        in_flight: list[dict[str, Any]] = []
+
+        def fake(stage: str, cfg: Any, *, on_event: Any = None, **_: Any) -> int:
+            if stage == 'synthesis':
+                emit(on_event, RunEvent(kind='waiting', message='queued', data={'seat_pid': 1}))
+                emit(
+                    on_event,
+                    RunEvent(
+                        kind='seat_acquired',
+                        message='took the seat',
+                        data={'seat_owner': f'{cfg.batch_name}/synthesis-sidecar:1'},
+                    ),
+                )
+                record = json.loads(record_path.read_text(encoding='utf-8'))
+                in_flight.append(record['stages']['synthesis'])
+            return 0
+
+        monkeypatch.setattr('mantis_research.interface.cli.dispatch.dispatch_stage_config', fake)
+        run_research('q', assurance='fast', batch_name='sidecar-run')
+
+        assert in_flight[0]['state'] == 'running'
+        assert 'seat_acquired_at' not in in_flight[0]
+        record = json.loads(record_path.read_text(encoding='utf-8'))
+        assert 'seat_acquired_at' not in record['stages']['synthesis']
+
+
 class TestCollectingARunKeepsItsRecord:
     """A collect reads the finished run; it does not run it again (T1f).
 

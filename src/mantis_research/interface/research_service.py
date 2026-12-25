@@ -681,7 +681,9 @@ class _StageRecorder:
     ``done``), ``started_at`` and ``exit_code`` (``None`` until the stage is
     done), plus ``finished_at`` once it is; the research stage also lists
     ``substrates_done``, and a stage that took the local seat records the first
-    time it did as ``seat_acquired_at`` (T1f). The seat reports its wait every
+    time it did as ``seat_acquired_at`` (T1f); a stage re-entered only for its
+    sidecar takes the seat for it without recording it (a journal turn that
+    follows still records). The seat reports its wait every
     few seconds, so only the move into ``waiting`` is written, and the next sign
     of work (the seat taken, a child's output, a substrate starting) moves it
     back to ``running``.
@@ -771,10 +773,15 @@ class _StageRecorder:
             entry['state'] = 'waiting'
             return True
         if event.kind == 'seat_acquired':
-            # The first acquisition is the one kept: a journal turn takes the
-            # seat again inside the same stage.
-            changed = entry['state'] == 'waiting' or 'seat_acquired_at' not in entry
-            entry.setdefault('seat_acquired_at', _now_iso())
+            # The first acquisition is the one kept: the sidecar and journal
+            # turns take the seat again inside the same stage. A sidecar's is
+            # never the first one kept: it is the first only on a resume that
+            # skips the synthesis turn, which would be timed as a short one.
+            changed = entry['state'] == 'waiting'
+            owner = str(event.data.get('seat_owner'))
+            if '/synthesis-sidecar:' not in owner and 'seat_acquired_at' not in entry:
+                entry['seat_acquired_at'] = _now_iso()
+                changed = True
             entry['state'] = 'running'
             return changed
         if event.kind not in ('substrate_start', 'substrate_done', 'thinking'):
@@ -812,8 +819,8 @@ def seat_turn_durations(outputs_root: Path, *, limit: int = SEAT_SAMPLE_RUNS) ->
     of them. Only a complete run whose synthesis exited 0 and took the seat
     counts: a dry run never takes it, a failed one stopped early, and a stage
     skipped on a resume finished in an instant without it. The span runs to the
-    end of the stage, so it includes the sidecar turn, which runs after the
-    seat is released; the estimate errs late by that much.
+    end of the stage, so it includes the sidecar and journal turns and their
+    waits for the seat; when runs contend, the estimate errs late.
     """
 
     def modified(path: Path) -> float:

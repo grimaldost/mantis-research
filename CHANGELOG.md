@@ -7,6 +7,17 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The sidecar turn takes the local seat and reports.** It ran without the seat lock the synthesis and
+  journal turns take, so it ran beside another run's turn, and its silence was not reported. It now
+  queues like them, so a sidecar can wait for another run's turn, or for another topic of the same
+  batch. The finished synthesis is recorded in the topic's state before that wait, so a run that dies
+  in it resumes at the sidecar. The sidecar's own acquisition is not recorded as `seat_acquired_at`, so
+  a stage re-entered only for its sidecar, with the journal off, adds no short turn to the seat-turn
+  median. A measured turn now also includes any wait before the sidecar, so the expected start errs
+  late when runs contend.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

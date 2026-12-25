@@ -200,8 +200,8 @@ OpenRouter research spend — the local-seat stages add time, not metered dollar
   when journal is on. Every run on the machine queues its local-seat turns on one
   seat lock, so after research N questions take about N times the synthesis time
   (observed 2026-09-27: 27 to 85 min from research done to sidecar). The
-  synthesis, journal, falsification, claude-prior and evaluation turns take the
-  lock; the sidecar turn currently does not.
+  synthesis, sidecar, journal, falsification, claude-prior and evaluation turns
+  take the lock.
 
 **A local-seat stage is silent while the model thinks, and that is normal.** It
 reports every **20 s of silence** while its child works; a run also reports when
@@ -244,15 +244,15 @@ no internal wait exceeds half `runner.caller_idle_budget_seconds` (default
 `state` — `running`, `waiting` (queued for the local Claude seat, or backing off
 after a rate limit; the run is alive) or `done` — plus `started_at`, and
 `exit_code`, which stays `null` until that stage is done (`finished_at` is added
-then; `seat_acquired_at` once the stage has taken the local seat). The research
+then; `seat_acquired_at` once the stage has taken the local seat, though a stage
+re-entered only for its sidecar takes the seat for it without recording it). The research
 stage also lists `substrates_done`, and `current_stage` names the stage most
 recently started. **A stage listed in `stages` is not necessarily finished: read
 its `state`.** `artifacts` lists the `briefs`, `synthesis` and `sidecar` files
 already on disk, read from the run directory rather than the record, so a record
 that lags still shows them. Once `state` is `finished`, each `stages` entry
 carries its `exit_code` with `started_at`, `finished_at` and, for a stage that
-took the seat, `seat_acquired_at`, plus `error` for a stage that exited non-zero;
-`ok` says how the run went.
+took the seat, `seat_acquired_at` (never recorded for the sidecar turn itself), plus `error` for a stage that exited non-zero; `ok` says how the run went.
 
 **Finding a run you lost track of.** `research_status` with no argument lists the
 runs under `data_root`, newest first, as `runs`: each entry is described as a
@@ -267,7 +267,9 @@ this one included), `holder` (the run holding the seat) and `expected_start_s`,
 a range `[early, late]` in seconds — early if this run is taken next, late if
 every other queued run goes first. It is worked out from the median seat turn
 over the 20 most recent finished runs that took the seat, and is `null`, with a
-`reason`, when there is none to go on. There is no queue position: the seat goes
+`reason`, when there is none to go on. A measured turn runs to the end of its
+stage, so it includes any wait for the seat before the sidecar or journal turn,
+and `late` errs late when runs contend. There is no queue position: the seat goes
 to whichever queued run polls first once it frees. The handle a detached call
 returns carries the same `seat` block when the tier uses the seat, with the
 range worked out as if the run queued now; it actually queues once its research

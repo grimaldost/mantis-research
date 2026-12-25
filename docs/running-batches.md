@@ -241,7 +241,8 @@ each transition (a stage starting or finishing, a research substrate's brief
 landing, a stage starting or ending a wait for the seat) with a `stages` map and
 a `current_stage`. Each entry carries `state` (`running`, `waiting` or `done`),
 `started_at`, `exit_code` (`null` until the stage is done) and `finished_at`,
-plus `seat_acquired_at` once the stage has taken the local seat.
+plus `seat_acquired_at` once the stage has taken the local seat (a stage
+re-entered only for its sidecar takes the seat for it without recording it).
 These writes are best-effort, and the MCP status tool also lists the artifacts
 already on disk. When the run finishes it is rewritten with the final
 manifest and `status: "complete"` (or `"validated"` for a dry run, which
@@ -258,7 +259,9 @@ finished and an `error` string, and the status tool reports it as finished with
 `ok` false. While a run waits for the seat, the status tool adds a `seat` block:
 how many runs are queued, which one holds the seat, and an expected start range
 worked out from the median time between taking the seat and finishing synthesis
-over the 20 most recent complete runs that took the seat. A run whose caller walked away is therefore
+over the 20 most recent complete runs that took the seat. That span includes any
+wait for the seat before the sidecar or journal turn, so the estimate errs late
+when runs contend. A run whose caller walked away is therefore
 still identifiable on disk — which question it was answering and whether it got
 past dispatch — rather than an orphan directory nothing can be matched to.
 

@@ -168,7 +168,8 @@ class Stage(Protocol):
         """Execute one attempt for this topic.
 
         The orchestrator handles state persistence (save before/after this
-        call), retries (on AttemptResult.success=False), and rate-limit
+        call; a stage also saves inside it before a wait that must not lose
+        paid work), retries (on AttemptResult.success=False), and rate-limit
         classification (using ``error_output``). Stages should NOT swallow
         exceptions or call sleep — propagate so the orchestrator can retry.
         """

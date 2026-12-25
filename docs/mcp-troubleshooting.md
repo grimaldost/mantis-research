@@ -47,8 +47,8 @@ Since 0.7.0 the server keeps a blocking call's clock reset in two ways:
   is still sent as well.
 - While a blocking call waits for its run, a keepalive progress notification
   goes out every 60 s, reading `still running: <last event> (<elapsed> s)`. This
-  covers the phases that emit nothing at all, such as the sidecar turn or a
-  child process that has stopped printing.
+  covers the phases that emit nothing at all, such as a child process that has
+  stopped printing.
 
 A call blocks when its tier is `research`, when it is a dry run or a collect,
 or when it passes `detach=false`; `detach=true` detaches any call but a collect.
