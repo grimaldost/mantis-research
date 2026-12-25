@@ -203,6 +203,7 @@ class TestRenderedQuestion:
         # research prompt the briefs received.
         sources = SYNTHESIS.split('## Sources to read', 1)[1].split('<question>', 1)[0]
         assert "run's question" in sources
+        assert '(for a batch topic, its title)' in sources
         assert 'asked' not in sources
 
 

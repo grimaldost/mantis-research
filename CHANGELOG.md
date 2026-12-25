@@ -22,6 +22,9 @@ releases (starting with 0.1.0).
   a stage re-entered only for its sidecar, with the journal off, adds no short turn to the seat-turn
   median. A measured turn now also includes any wait before the sidecar, so the expected start errs
   late when runs contend.
+- **The research skill's cost figures are written in USD, without a dollar sign.** In a skill body a
+  `$` before a digit is replaced by an argument of the call, so the amounts could reach the agent
+  garbled.
 
 ## [0.10.0] - 2026-12-20
 
