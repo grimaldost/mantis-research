@@ -126,9 +126,10 @@ class TestTheLatencyBulletCountsTurnsAndNamesTheQueue:
     def test_the_bullet_names_the_seat_queue(self) -> None:
         assert 'one seat lock' in _latency_bullet()
 
-    def test_the_bullet_does_not_claim_the_sidecar_turn_takes_the_lock(self) -> None:
+    def test_the_bullet_lists_the_sidecar_turn_among_those_that_take_the_lock(self) -> None:
         bullet = _latency_bullet()
-        assert 'sidecar turn currently does not' in bullet
+        assert 'synthesis, sidecar, journal' in bullet
+        assert 'currently does not' not in bullet
 
     def test_the_bullet_says_substrates_run_one_after_another(self) -> None:
         bullet = _latency_bullet()

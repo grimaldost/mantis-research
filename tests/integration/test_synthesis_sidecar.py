@@ -15,6 +15,7 @@ stays on what the sidecar *contains*.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
@@ -40,6 +41,7 @@ from mantis_research.interface.stages.synthesis import SynthesisStage
 
 if TYPE_CHECKING:
     from mantis_research.core.config import BatchConfig
+    from mantis_research.core.progress import ProgressCallback, RunEvent
 
 _TARGET = re.compile(r'(\S+\.sidecar(?:\.draft)?\.json)')
 
@@ -78,6 +80,10 @@ class ScriptedAdapter:
     #: What each sidecar turn was sent, in call order.
     sidecar_prompts: list[str] = field(default_factory=list)
     sidecar_options: list[ClaudeCliOptions] = field(default_factory=list)
+    #: The options of every turn, in call order.
+    options: list[ClaudeCliOptions] = field(default_factory=list)
+    #: Cancel the sidecar turn, as a server going away does to a queued call.
+    sidecar_cancelled: bool = False
 
     def preflight(self) -> None:
         return None
@@ -91,7 +97,10 @@ class ScriptedAdapter:
         dry_run: bool = False,
     ) -> ClaudeCliResult:
         name = options.name or ''
+        self.options.append(options)
         if 'sidecar-topic' in name:
+            if self.sidecar_cancelled:
+                raise asyncio.CancelledError
             i = self.sidecar_calls
             self.sidecar_calls += 1
             self.sidecar_prompts.append(prompt)
@@ -142,7 +151,13 @@ def paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Path]:
     }
 
 
-async def _run(adapter: ScriptedAdapter, cfg: BatchConfig, tmp_path: Path, state: SynthesisState):
+async def _run(
+    adapter: ScriptedAdapter,
+    cfg: BatchConfig,
+    tmp_path: Path,
+    state: SynthesisState,
+    on_event: ProgressCallback | None = None,
+):
     stage = SynthesisStage(adapter=adapter)  # type: ignore[arg-type]
     ctx = RunContext(
         batch=cfg,
@@ -150,6 +165,7 @@ async def _run(adapter: ScriptedAdapter, cfg: BatchConfig, tmp_path: Path, state
         output_dir=tmp_path / 'out',
         transcript_dir=tmp_path / 'tx',
         dry_run=False,
+        on_event=on_event,
     )
     return await stage.run_attempt(cfg.topics[0], state, ctx)
 
@@ -630,6 +646,43 @@ class TestSidecarEmission:
         assert r2.success
         assert second.brief_calls == 0  # Turn 1 NOT re-called on re-entry
         assert second.sidecar_calls == 1
+
+
+class TestTheSidecarTurnTakesTheSeat:
+    async def test_every_turn_names_its_seat_owner_and_reports(self, paths, tmp_path: Path) -> None:
+        adapter = ScriptedAdapter(
+            paths['synthesis'], paths['sidecar'], paths['journal'], [_INVALID, _VALID]
+        )
+
+        def listen(event: RunEvent) -> None:
+            return None
+
+        state = SynthesisState(id='1', slug='t')
+        result = await _run(adapter, _config(), tmp_path, state, on_event=listen)
+
+        assert result.success
+        # Synthesis, sidecar, its re-ask, journal.
+        assert len(adapter.options) == 4
+        assert all((o.seat_owner or '').startswith('sc/') for o in adapter.options)
+        assert all(o.on_event is listen for o in adapter.options)
+        assert [o.seat_owner for o in adapter.sidecar_options] == ['sc/synthesis-sidecar:1'] * 2
+
+    async def test_a_run_cancelled_in_the_sidecar_does_not_rerun_the_synthesis(
+        self, paths, tmp_path: Path
+    ) -> None:
+        first = ScriptedAdapter(paths['synthesis'], paths['sidecar'], paths['journal'])
+        first.sidecar_cancelled = True
+        with pytest.raises(asyncio.CancelledError):
+            await _run(first, _config(), tmp_path, SynthesisState(id='1', slug='t'))
+
+        resumed = SynthesisState.load_or_create(tmp_path / 'state', '1', 't')
+        second = ScriptedAdapter(paths['synthesis'], paths['sidecar'], paths['journal'])
+        result = await _run(second, _config(), tmp_path, resumed)
+
+        assert result.success
+        assert second.brief_calls == 0
+        assert second.sidecar_calls == 1
+        assert paths['sidecar'].exists()
 
 
 def test_sidecar_prompt_formats_without_brace_error() -> None:

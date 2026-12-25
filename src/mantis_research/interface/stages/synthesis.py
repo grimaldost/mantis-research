@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mantis_research.core.config import BatchConfig, TopicConfig
+    from mantis_research.core.progress import ProgressCallback
     from mantis_research.core.stage import RunContext
     from mantis_research.core.state import SynthesisState
     from mantis_research.interface.adapters.local_agent import LocalAgentAdapter
@@ -428,6 +429,10 @@ class SynthesisStage:
         # was finished and paid for (3 field reports). The loop still re-asks on
         # the same session up to twice before giving up (ADR-0003 §14).
         if not ctx.dry_run:
+            # The sidecar queues for the seat without bound, and a detached run
+            # dies with its server: put the finished synthesis on record first,
+            # so a resume does not buy it again.
+            state.save(ctx.state_dir)
             try:
                 failure = await self._emit_sidecar(
                     topic=topic,
@@ -441,6 +446,8 @@ class SynthesisStage:
                     effort=effort,
                     ts=ts,
                     state=state,
+                    seat_owner=ctx.seat_owner('synthesis-sidecar', topic_id),
+                    on_event=ctx.on_event,
                     context_dirs=ctx.context_dirs,
                 )
             except SidecarContractError as exc:
@@ -526,6 +533,8 @@ class SynthesisStage:
         effort: str,
         ts: str,
         state: SynthesisState,
+        seat_owner: str,
+        on_event: ProgressCallback | None,
         context_dirs: tuple[Path, ...] = (),
     ) -> str | None:
         """Emit + validate the epistemic sidecar with bounded re-asks (§14).
@@ -575,6 +584,8 @@ class SynthesisStage:
                 session_id=sidecar_session if first else None,
                 resume_session_id=None if first else sidecar_session,
                 name=f'sidecar-topic-{topic.id}',
+                seat_owner=seat_owner,
+                on_event=on_event,
                 add_dirs=(dirs.output('synthesis'), *brief_dirs, *context_dirs),
                 allowed_tools=('Read', 'Write'),
             )

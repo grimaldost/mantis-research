@@ -404,10 +404,9 @@ async def _blocking_call(ctx: Any, question: str, **options: Any) -> dict[str, A
 
     Every :data:`_KEEPALIVE_S` seconds without a result a keepalive tick goes
     out on the call's progress channel. Run events reach the client as they
-    happen, but a phase can emit nothing at all (a sidecar turn, a hung child,
-    an OpenRouter call waiting on its timeout), and the client counts that
-    silence toward its idle limit. The interval is read on every tick, so a test
-    can shorten it.
+    happen, but a phase can emit nothing at all (a hung child, an OpenRouter
+    call waiting on its timeout), and the client counts that silence toward its
+    idle limit. The interval is read on every tick, so a test can shorten it.
 
     A cancelled call leaves the run working, as a client that gave up does:
     the worker is not cancelled, and its outcome is retrieved when it ends, so
