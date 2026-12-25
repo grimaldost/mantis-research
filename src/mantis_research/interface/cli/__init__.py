@@ -15,6 +15,7 @@ Subcommands::
     mantis monitor             <stage>   [--poll-seconds N]
     mantis monitor             --snapshot <config>
     mantis version
+    mantis --version
 
 ``mantis status <config>`` was folded into ``mantis monitor --snapshot
 <config>`` — one progress surface rather than two competing for the job
@@ -22,6 +23,8 @@ Subcommands::
 """
 
 from __future__ import annotations
+
+from typing import Annotated
 
 import typer
 
@@ -43,12 +46,38 @@ app.command(name='research')(research_cmd)
 app.command(name='monitor')(monitor_cmd)
 
 
+def _version_line() -> str:
+    from mantis_research import __version__
+
+    return f'mantis-research {__version__}'
+
+
+def _print_version(requested: bool) -> None:
+    if requested:
+        typer.echo(_version_line())
+        raise typer.Exit
+
+
+# No docstring: it would replace the application's help text above.
+@app.callback()
+def _root(
+    show_version: Annotated[
+        bool,
+        typer.Option(
+            '--version',
+            callback=_print_version,
+            is_eager=True,
+            help='Print the package version and exit.',
+        ),
+    ] = False,
+) -> None:
+    pass
+
+
 @app.command(name='version')
 def version() -> None:
     """Print the package version."""
-    from mantis_research import __version__
-
-    typer.echo(f'mantis-research {__version__}')
+    typer.echo(_version_line())
 
 
 if __name__ == '__main__':
