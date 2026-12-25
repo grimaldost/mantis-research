@@ -7,6 +7,11 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Added
+
+- **`mantis --version`.** It prints the line `mantis version` prints and exits 0; before, it was a
+  usage error. The subcommand stays.
+
 ### Fixed
 
 - **The sidecar turn takes the local seat and reports.** It ran without the seat lock the synthesis and
