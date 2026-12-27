@@ -7,6 +7,8 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-27
+
 ### Fixed
 
 - **`auto:openai` could pick a specialised, dearer tier.** The `openai` row took the newest
