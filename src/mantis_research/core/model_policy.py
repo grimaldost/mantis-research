@@ -111,8 +111,8 @@ class FrontierSpec:
 #: before ``/`` in a model id). Verified on 2026-06-27 against the live
 #: ``/api/v1/models`` catalog: each ``require``/``demote`` pair selects the
 #: vendor's current flagship, and each ``pinned`` id exists in the catalog.
-#: The ``openai`` row was re-verified on 2026-10-31: GPT-5.6 ships in three
-#: tiers, Sol (the flagship), Terra and Luna, so the two smaller tiers are demoted.
+#: The ``openai`` row requires its flagship tier, Sol, by name: OpenAI ships several
+#: tiers per generation, and an unknown one must not be taken as the flagship.
 #:
 #: Maintenance: when a vendor renames its flagship family (e.g. a future
 #: ``gpt-6`` or ``gemini-4``), update that row's ``require`` tokens and
@@ -123,7 +123,7 @@ class FrontierSpec:
 OPENROUTER_FRONTIER: dict[str, FrontierSpec] = {
     'openai': FrontierSpec(
         pinned='openai/gpt-5.6-sol-pro',
-        require=('gpt-5',),
+        require=('gpt-5', '-sol'),
         demote=(
             '-mini',
             '-nano',
@@ -132,8 +132,6 @@ OPENROUTER_FRONTIER: dict[str, FrontierSpec] = {
             '-chat',
             '-codex',
             'chat-latest',
-            '-terra',
-            '-luna',
         ),
     ),
     'google': FrontierSpec(

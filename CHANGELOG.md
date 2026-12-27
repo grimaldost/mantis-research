@@ -7,6 +7,15 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`auto:openai` could pick a specialised, dearer tier.** The `openai` row took the newest
+  `gpt-5` entry that was not a tier it listed for exclusion, so a tier it did not list counted as
+  the flagship: with `openai/gpt-5.6-cyber` in the live OpenRouter catalog, at 2.5 times the
+  flagship's price, `auto:openai` resolved to it. The row now requires the flagship tier's name,
+  `-sol`, and `auto:openai` resolves to `openai/gpt-5.6-sol-pro` again. A generation that drops
+  that name is not picked; with no `-sol` entry in the catalog, the pinned id is used.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added
