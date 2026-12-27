@@ -10,10 +10,10 @@ from mantis_research.core import model_policy as mp
 # max(created) picker: a flagship, a newer non-frontier tier, an image model,
 # and an off-vendor entry.
 _CATALOG: list[dict[str, object]] = [
-    {'id': 'openai/gpt-5.4', 'created': 100},
-    {'id': 'openai/gpt-5.5', 'created': 200},
-    {'id': 'openai/gpt-5.5-pro', 'created': 210},
-    {'id': 'openai/gpt-5.5-mini', 'created': 300},  # newer, but demoted tier
+    {'id': 'openai/gpt-5.4-sol', 'created': 100},
+    {'id': 'openai/gpt-5.5-sol', 'created': 200},
+    {'id': 'openai/gpt-5.5-sol-pro', 'created': 210},
+    {'id': 'openai/gpt-5.5-sol-mini', 'created': 300},  # newer, but demoted tier
     {'id': 'openai/gpt-chat-latest', 'created': 999},  # newest, but a chat alias
     {'id': 'google/gemini-3.1-pro-preview', 'created': 150},
     {'id': 'google/gemini-3.5-flash', 'created': 400},  # newer, flash → demoted
@@ -60,9 +60,9 @@ class TestResolveClaudeModel:
 
 class TestSelectOpenRouterFrontier:
     def test_picks_flagship_not_newest(self) -> None:
-        # gpt-chat-latest (999) and gpt-5.5-mini (300) are newer but demoted;
-        # gpt-5.5-pro (210) is the newest qualifying flagship.
-        assert mp.select_openrouter_frontier('openai', _CATALOG) == 'openai/gpt-5.5-pro'
+        # gpt-chat-latest (999) and gpt-5.5-sol-mini (300) are newer but excluded;
+        # gpt-5.5-sol-pro (210) is the newest qualifying flagship.
+        assert mp.select_openrouter_frontier('openai', _CATALOG) == 'openai/gpt-5.5-sol-pro'
 
     def test_demotes_flash_and_image(self) -> None:
         assert mp.select_openrouter_frontier('google', _CATALOG) == 'google/gemini-3.1-pro-preview'
@@ -89,15 +89,15 @@ class TestSelectOpenRouterFrontier:
         assert mp.select_openrouter_frontier('google', catalog) == 'google/gemini-3.1-pro-preview'
 
     def test_only_a_batch_variant_means_no_qualifier(self) -> None:
-        catalog = [{'id': 'openai/gpt-5.5-pro:batch', 'created': 1}]
+        catalog = [{'id': 'openai/gpt-5.5-sol-pro:batch', 'created': 1}]
         assert mp.select_openrouter_frontier('openai', catalog) is None
 
     def test_handles_string_created_timestamps(self) -> None:
         catalog = [
-            {'id': 'openai/gpt-5.5', 'created': '200'},
-            {'id': 'openai/gpt-5.5-pro', 'created': '210'},
+            {'id': 'openai/gpt-5.5-sol', 'created': '200'},
+            {'id': 'openai/gpt-5.5-sol-pro', 'created': '210'},
         ]
-        assert mp.select_openrouter_frontier('openai', catalog) == 'openai/gpt-5.5-pro'
+        assert mp.select_openrouter_frontier('openai', catalog) == 'openai/gpt-5.5-sol-pro'
 
     def test_gpt_5_6_resolves_to_the_sol_tier(self) -> None:
         # The live catalog (2026-10-31) lists GPT-5.6 in three tiers created seconds apart:
@@ -113,6 +113,27 @@ class TestSelectOpenRouterFrontier:
             {'id': 'openai/gpt-5.6-luna-pro', 'created': 1783590867},
         ]
         assert mp.select_openrouter_frontier('openai', catalog) == 'openai/gpt-5.6-sol-pro'
+
+    @pytest.mark.parametrize('newer_tier', ['cyber', 'vega'])
+    def test_a_newer_tier_is_not_taken_as_the_flagship(self, newer_tier: str) -> None:
+        # `cyber` is a specialised, dearer tier in the live catalog (2026-12-27); `vega`
+        # stands for a tier nobody has named yet. Neither is the flagship, however new.
+        catalog = [
+            {'id': 'openai/gpt-5.6-sol-pro', 'created': 1783590854},
+            {'id': 'openai/gpt-5.6-terra', 'created': 1783590857},
+            {'id': 'openai/gpt-5.6-luna', 'created': 1783590864},
+            {'id': f'openai/gpt-5.6-{newer_tier}', 'created': 1793287256},
+        ]
+        r = mp.resolve_openrouter_model('auto:openai', catalog=catalog)
+        assert (r.model_id, r.source) == ('openai/gpt-5.6-sol-pro', 'live')
+
+    def test_no_flagship_tier_in_the_catalog_falls_back_to_the_pin(self) -> None:
+        catalog = [
+            {'id': 'openai/gpt-5.6-terra', 'created': 1783590857},
+            {'id': 'openai/gpt-5.6-cyber', 'created': 1793287256},
+        ]
+        r = mp.resolve_openrouter_model('auto:openai', catalog=catalog)
+        assert (r.model_id, r.source) == ('openai/gpt-5.6-sol-pro', 'fallback')
 
 
 class TestPinnedFallbacks:
@@ -135,7 +156,7 @@ class TestResolveOpenRouterModel:
     def test_auto_qualified_uses_live_catalog(self) -> None:
         r = mp.resolve_openrouter_model('auto:openai', catalog=_CATALOG)
         assert r.source == 'live'
-        assert r.model_id == 'openai/gpt-5.5-pro'
+        assert r.model_id == 'openai/gpt-5.5-sol-pro'
 
     def test_auto_with_vendor_hint(self) -> None:
         r = mp.resolve_openrouter_model('auto', catalog=_CATALOG, vendor_hint='google')
