@@ -193,7 +193,7 @@ Every path below is relative to the **data root**, which `core/paths.py`
 | Opened as | Data root without `MANTIS_HOME` |
 |---|---|
 | The plugin, from the cache, a clone or a copy (`claude --plugin-dir …`) | `~/.mantis` |
-| `mantis …` or `python -m mantis_research.interface.mcp` in a checkout | the checkout |
+| `mantis …` or `python -P -m mantis_research.interface.mcp` in a checkout | the checkout |
 | `mantis …` or `mantis-mcp`, installed as a tool | the working directory |
 
 The seat lock (`state/claude-seat.lock`) sits under the same root, so every
@@ -223,7 +223,7 @@ opening. Then the bytecode, in one of two ways:
   ends:
 
   ```bash
-  uv run --project "<plugin folder>" python -m mantis_research.interface.mcp --plugin < /dev/null
+  uv run --project "<plugin folder>" python -P -m mantis_research.interface.mcp --plugin < /dev/null
   ```
 
   In PowerShell, put `$null |` before `uv` and leave out `< /dev/null`.

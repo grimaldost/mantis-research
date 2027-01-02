@@ -1,4 +1,7 @@
-"""Entry point: ``python -m mantis_research.interface.mcp`` (spec 0002 §2).
+"""Entry point: ``python -P -m mantis_research.interface.mcp`` (spec 0002 §2).
+
+With ``-P``, since the folder the server starts in is the project of whoever calls
+it: without it, Python looks for every module there first.
 
 Starts the stdio MCP server so a Claude Code plugin (or any MCP client) can
 register the ``research`` tool. In-process Python — never a blocked ``.exe`` shim
@@ -24,7 +27,7 @@ def main() -> None:
     as an abbreviation, would put the data where nobody looks for it.
     """
     parser = argparse.ArgumentParser(
-        prog='python -m mantis_research.interface.mcp',
+        prog='python -P -m mantis_research.interface.mcp',
         description='Serve the research tool over stdio.',
         allow_abbrev=False,
     )

@@ -56,6 +56,12 @@ releases (starting with 0.1.0).
 
 ### Fixed
 
+- **The plugin's server could import a file of the open project.** It was opened with `python -m`,
+  which looks for every module in the current folder first, and a plugin's server starts in the
+  project that is open. A file there with the name of a module the server uses, such as
+  `logging.py`, ran in its place, with what the server holds. The manifest now opens it with
+  `python -P -m`. **For callers:** if you registered the server by hand with `python -m`, add the
+  `-P`; `mantis-mcp` does not need it.
 - **The reason of a refusal did not reach the MCP client.** Since 0.6.0 every refusal arrived as
   `Error executing tool research`: how to resume without buying the briefs again, a seat that is
   not signed in, a missing key, a wrong argument. Each now arrives in its own words, from both
