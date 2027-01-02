@@ -176,8 +176,14 @@ class TestPreflight:
             raise subprocess.CalledProcessError(1, cmd, output='', stderr='broken install')
 
         monkeypatch.setattr(opencode_cli.subprocess, 'run', failing)
-        with pytest.raises(RuntimeError, match='broken install'):
+        with (
+            structlog.testing.capture_logs() as logs,
+            pytest.raises(RuntimeError, match='--version exited 1') as refused,
+        ):
             OpencodeCliAdapter(binary=sys.executable).preflight()
+        # What a process printed is for the log; the message reaches an MCP caller.
+        assert 'broken install' not in str(refused.value)
+        assert [e['output'] for e in logs] == ['broken install']
 
     @staticmethod
     def _version(monkeypatch: pytest.MonkeyPatch, printed: str) -> list[dict[str, Any]]:

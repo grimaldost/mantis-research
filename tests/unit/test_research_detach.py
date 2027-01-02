@@ -194,7 +194,7 @@ class TestStatusReadsWhatIsOnDisk:
         status = await research_status(str(run_dir))
         assert status['ok'] is True
         assert status['sidecar']['status'] == 'failed'
-        assert 'schema drift' in status['sidecar']['error']
+        assert 'run.json' in status['sidecar']['error']
 
     async def test_a_record_predating_the_sidecar_block_reads_as_not_run(
         self, rooted: Path
@@ -391,7 +391,10 @@ class TestADetachedRunThatDiesIsNotRunningForever:
             await asyncio.sleep(0.05)
         assert status['state'] == 'finished'
         assert status['ok'] is False
-        assert 'the synthesis adapter blew up' in status['error']
+        # The type and where to read on; the exception's own text stays in the record.
+        assert '_StageBoomError' in status['error']
+        assert 'run.json' in status['error']
+        assert 'the synthesis adapter blew up' not in status['error']
         assert _exit_codes(status['stages']) == {'openrouter': 0}
 
     async def test_a_polled_failure_can_be_resumed(

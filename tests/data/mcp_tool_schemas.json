@@ -1,5 +1,6 @@
 {
   "research": {
+    "additionalProperties": false,
     "properties": {
       "assurance": {
         "default": "fast",
@@ -95,6 +96,7 @@
     "type": "object"
   },
   "research_status": {
+    "additionalProperties": false,
     "properties": {
       "outputs_dir": {
         "default": "",

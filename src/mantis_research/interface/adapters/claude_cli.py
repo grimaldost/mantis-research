@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from mantis_research.core.cli_stream import ClaudeOutputFormat, parse_stream
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.paths import child_workdir, seat_lock_path
 from mantis_research.core.retry import FailureKind
 from mantis_research.interface.adapters._subprocess import (
@@ -146,15 +147,16 @@ class ClaudeCliAdapter:
     def preflight(self) -> None:
         """Verify ``claude --version`` and ``claude auth status`` succeed.
 
-        Raises ``RuntimeError`` if the CLI is not installed, not on PATH, or
-        not authenticated.
+        Raises :class:`RefusedError` if the CLI is not installed, not on PATH, or
+        not authenticated. What the CLI printed goes to the log, not into the
+        message, which an MCP caller reads.
         """
         if not self._binary or not shutil.which(self._binary):
             msg = (
                 f'claude CLI not found at {self._binary!r}. '
                 'Install per https://code.claude.com/docs/en/setup.'
             )
-            raise RuntimeError(msg)
+            raise RefusedError(msg)
         try:
             subprocess.run(  # noqa: S603 — fixed args, no shell
                 [self._binary, '--version'],
@@ -164,8 +166,9 @@ class ClaudeCliAdapter:
                 text=True,
             )
         except subprocess.CalledProcessError as e:
-            msg = f'claude --version failed: {e.stderr or e.stdout}'
-            raise RuntimeError(msg) from e
+            log.error('claude --version failed', output=e.stderr or e.stdout)
+            msg = f'claude --version exited {e.returncode}; what it printed is in the log'
+            raise RefusedError(msg) from e
         try:
             subprocess.run(  # noqa: S603
                 [self._binary, 'auth', 'status'],
@@ -175,11 +178,12 @@ class ClaudeCliAdapter:
                 text=True,
             )
         except subprocess.CalledProcessError as e:
+            log.error('claude auth status failed', output=e.stdout or e.stderr)
             msg = (
-                'claude auth status failed — run `claude auth login` (no --console). '
-                f'Output: {e.stdout or e.stderr}'
+                'claude auth status failed — run `claude auth login` (no --console); '
+                'what it printed is in the log'
             )
-            raise RuntimeError(msg) from e
+            raise RefusedError(msg) from e
 
     # ── per-attempt call ──────────────────────────────────────────
 

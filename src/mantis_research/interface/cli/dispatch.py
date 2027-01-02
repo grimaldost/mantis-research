@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from mantis_research.core.config import load_batch_config
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.logging import configure_logging
 from mantis_research.core.paths import (
     logs_root,
@@ -213,7 +214,7 @@ def _check_stage_allowed(name: str) -> None:
             f'recommended substrate set (Path B uses openrouter for all research '
             f'and reserves claude CLI for synthesis + journal-passes).'
         )
-        raise RuntimeError(msg)
+        raise RefusedError(msg)
 
 
 def dispatch_stage_config(

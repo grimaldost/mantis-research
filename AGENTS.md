@@ -176,9 +176,18 @@ The tool is served to agents as a **local stdio MCP server** exposing a
   a handle; `research_status` polls it, and a `resume` of the finished run
   collects the result in one blocking call.
 - **Plugin:** `.claude-plugin/plugin.json` bundles the server inline (launched
-  via `uv run --project ${CLAUDE_PLUGIN_ROOT} python -m …mcp`); the reference
-  skill is `skills/research/SKILL.md`. Install for local testing with `claude
-  --plugin-dir .`.
+  via `uv run --project ${CLAUDE_PLUGIN_ROOT} python -m …mcp --plugin`); the
+  reference skill is `skills/research/SKILL.md`. Install for local testing with
+  `claude --plugin-dir .`. `--plugin` puts the data under `~/.mantis` instead of
+  the checkout (`core/paths.py` `data_root`); set `MANTIS_HOME` to the checkout
+  to keep it there.
+- **What a failed call says:** the client gets the text of a `RefusedError`
+  (`core/errors.py`) and only the type of any other exception. So raise one for a
+  refusal the caller should read, in our own words: never quote another
+  exception, a process's output or a provider's answer in it; log those. In the
+  `error` of a stage's result, wrap such text in `ForeignText`, with what to say
+  in its place: `run.json` keeps the text, and the client gets what you say.
+  An argument a tool does not take is refused by name (`_StrictServer`).
 - **Local-first:** the synthesis-family stages drive the local `claude` CLI, so
   the server must run co-located with an authenticated Claude Code seat; a
   seatless/remote deployment (`ANTHROPIC_API_KEY` synthesis) is deferred

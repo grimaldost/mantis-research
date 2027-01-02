@@ -41,16 +41,27 @@ def configure_logging(*, level: str = 'INFO', force_json: bool = False) -> None:
         structlog.dev.set_exc_info,
     ]
 
+    # httpx logs the status line of every answer, and its words are the provider's.
+    logging.getLogger('httpx').setLevel(logging.WARNING)
+
     # Logs go to stderr; the TTY check is on stderr for the same reason.
     use_json = force_json or not sys.stderr.isatty()
-    final_processor: Processor = (
-        structlog.processors.JSONRenderer()
+    # The console renderer writes tracebacks itself. The JSON one does not: without
+    # `format_exc_info` a logged exception reads `"exc_info": true` and nothing else.
+    final_processors: list[Processor] = (
+        [structlog.processors.format_exc_info, structlog.processors.JSONRenderer()]
         if use_json
-        else structlog.dev.ConsoleRenderer(colors=True)
+        else [
+            structlog.dev.ConsoleRenderer(
+                colors=True,
+                # A local variable can be a request's headers.
+                exception_formatter=structlog.dev.RichTracebackFormatter(show_locals=False),
+            )
+        ]
     )
 
     structlog.configure(
-        processors=[*shared_processors, final_processor],
+        processors=[*shared_processors, *final_processors],
         wrapper_class=structlog.make_filtering_bound_logger(
             getattr(logging, level.upper(), logging.INFO),
         ),

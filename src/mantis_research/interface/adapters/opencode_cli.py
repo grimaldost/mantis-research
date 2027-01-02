@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any, Final
 import structlog
 
 from mantis_research.core.cli_stream import OutputCadence
+from mantis_research.core.errors import ForeignText, RefusedError
 from mantis_research.core.opencode_stream import parse_opencode_stream
 from mantis_research.core.paths import child_workdir
 from mantis_research.core.retry import FailureKind
@@ -163,11 +164,12 @@ class OpencodeCliAdapter:
     def preflight(self) -> None:
         """Verify the binary is a native executable that answers ``--version``.
 
-        Raises ``RuntimeError`` naming ``MANTIS_OPENCODE_BINARY`` when the binary is a ``.cmd`` or
-        ``.bat`` file, which ``cmd.exe`` would run and re-parse the arguments of, or when it is not
-        found; and when ``--version`` fails. A version other than the measured one is logged as a
-        warning, not refused. The model and the provider's credential are not checked: a stage's
-        options carry the model, and opencode has no command that proves a credential.
+        Raises :class:`RefusedError` naming ``MANTIS_OPENCODE_BINARY`` when the binary is a
+        ``.cmd`` or ``.bat`` file, which ``cmd.exe`` would run and re-parse the arguments of, or
+        when it is not found; and when ``--version`` fails, whose output goes to the log. A version
+        other than the measured one is logged as a warning, not refused. The model and the
+        provider's credential are not checked: a stage's options carry the model, and opencode has
+        no command that proves a credential.
         """
         if PurePath(self._binary).suffix.lower() in _BATCH_SUFFIXES:
             msg = (
@@ -175,13 +177,13 @@ class OpencodeCliAdapter:
                 f're-parse the arguments of. Set MANTIS_OPENCODE_BINARY to the native opencode '
                 f'executable (an npm install keeps it under node_modules).'
             )
-            raise RuntimeError(msg)
+            raise RefusedError(msg)
         if not shutil.which(self._binary):
             msg = (
                 f'opencode CLI not found at {self._binary!r}. Install opencode, or set '
                 f'MANTIS_OPENCODE_BINARY to its native executable.'
             )
-            raise RuntimeError(msg)
+            raise RefusedError(msg)
         try:
             done = subprocess.run(  # noqa: S603 — fixed args, no shell
                 [self._binary, '--version'],
@@ -193,11 +195,15 @@ class OpencodeCliAdapter:
                 env=self._child_env(),
             )
         except subprocess.CalledProcessError as e:
-            msg = f'opencode --version failed: {e.stderr or e.stdout}'
-            raise RuntimeError(msg) from e
+            log.error('opencode --version failed', output=e.stderr or e.stdout)
+            msg = f'opencode --version exited {e.returncode}; what it printed is in the log'
+            raise RefusedError(msg) from e
         except (OSError, subprocess.TimeoutExpired) as e:
-            msg = f'opencode --version could not run: {e}'
-            raise RuntimeError(msg) from e
+            log.error('opencode --version could not run', error=str(e))
+            msg = (
+                f'opencode --version could not run ({type(e).__name__}); the details are in the log'
+            )
+            raise RefusedError(msg) from e
         found = _VERSION_NUMBER.search(done.stdout or '')
         version = found.group(1) if found else None
         if version != MEASURED_VERSION:
@@ -287,7 +293,7 @@ class OpencodeCliAdapter:
                 f'— killed by the watchdog'
             )
         elif summary.error_message:
-            error = summary.error_message
+            error = ForeignText(summary.error_message, 'opencode reported an error')
         elif stream.exit_code != 0:
             error = f'opencode exited {stream.exit_code}'
         elif not success:

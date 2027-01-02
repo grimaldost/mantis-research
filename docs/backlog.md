@@ -528,6 +528,24 @@ The run record says `finished` before the server lets go of the run
 a loaded machine. Let a collect of a finished record wait for the release. **S** ·
 *review*
 
+### MANT-B71 — The plugin's first start writes in the plugin's folder
+
+`uv run --project <plugin folder>` creates the `.venv`, and Python writes the
+bytecode of what it imports, there and in `src`; a harness that watches the folder
+sees the change. Measured with uv 0.13.5, offline, on a copy: 83 packages and 4157
+files where there was no `.venv`, and 1711 new files in one made without the dev
+group. With the whole `.venv` made, the first opening still wrote 583 bytecode
+files, and the next one none. No call writes there once the server has answered its
+first list of tools, and `docs/running-batches.md` (§ Where files land) says how to
+prepare the folder so that the first opening writes nothing either. What is left
+is that someone has to prepare it. **S** · *review*
+
+### MANT-B72 — Two test modules write `logs/requests.jsonl` in the repository root
+
+The calls with `assurance='bogus'` in `test_research_cmd.py` and
+`test_run_identity.py` reach the request journal with the real logs folder.
+Point it at the test's own. **S** · *review*
+
 ---
 
 # Retire / fold candidates

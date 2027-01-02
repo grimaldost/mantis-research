@@ -222,7 +222,7 @@ class TestTheSidecarOutcomeReachesTheCaller:
         manifest['sidecar'] = {'status': 'failed', 'error': 'schema drift on every re-ask'}
         result = _agent_result(manifest)
         assert result['sidecar']['status'] == 'failed'
-        assert 'schema drift' in result['sidecar']['error']
+        assert 'run.json' in result['sidecar']['error']
 
     def test_an_older_manifest_without_the_block_reads_as_not_run(self, tmp_path: Path) -> None:
         # Run records written before this field exist on disk and are resumed.

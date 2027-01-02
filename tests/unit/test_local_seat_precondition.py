@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 
+from mantis_research.core.errors import RefusedError
 from mantis_research.interface.research_service import (
     LocalSeatUnavailableError,
     require_local_claude_seat,
@@ -35,7 +36,7 @@ class _FakeSeat:
     def preflight(self) -> None:
         self.calls += 1
         if self.failure is not None:
-            raise RuntimeError(self.failure)
+            raise RefusedError(self.failure)
 
 
 class TestWhenTheSeatIsChecked:

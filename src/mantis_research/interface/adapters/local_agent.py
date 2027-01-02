@@ -60,7 +60,7 @@ class LocalAgentAdapter(Protocol):
     def name(self) -> str: ...
 
     def preflight(self) -> None:
-        """Verify the agent can run here. Raise ``RuntimeError`` naming what is wrong."""
+        """Verify the agent can run here. Raise ``RefusedError`` naming what is wrong."""
         ...
 
     async def run(

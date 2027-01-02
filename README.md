@@ -169,9 +169,14 @@ one with `dry_run: true`. Pass
 ### Where runs are written
 
 Runs write `outputs/`, `state/`, `logs/` and `transcripts/` under one **data
-root**. Set `MANTIS_HOME` to choose it. Without it, a plugin install writes under
-`~/.mantis`, a clone writes at its own root, and an installed tool writes in the
-working directory. `research_status` reports the root in use as `data_root`.
+root**. Set `MANTIS_HOME` to choose it. Without it, the plugin writes under
+`~/.mantis` wherever its folder is, the command line in a clone writes at the
+clone's root, and an installed tool writes in the working directory.
+`research_status` reports the root in use as `data_root`.
+
+**If you open the plugin from a clone** (`claude --plugin-dir`): up to 0.11.1 its
+runs went into the clone. They stay there, and new ones go to `~/.mantis`. To
+keep using the clone's, set `MANTIS_HOME` to the clone's path.
 
 **Plugin users upgrading from 0.5.1 or earlier:** those versions kept runs inside
 the plugin's versioned cache directory

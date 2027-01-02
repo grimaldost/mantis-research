@@ -15,7 +15,8 @@
         "${CLAUDE_PLUGIN_ROOT}",
         "python",
         "-m",
-        "mantis_research.interface.mcp"
+        "mantis_research.interface.mcp",
+        "--plugin"
       ]
     }
   }

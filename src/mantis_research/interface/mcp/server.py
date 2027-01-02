@@ -40,7 +40,10 @@ a hang, and answers by giving up.
 from __future__ import annotations
 
 import asyncio
+import difflib
+import functools
 import json
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -49,9 +52,11 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 import structlog
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mantis_research.core import paths
+from mantis_research.core.errors import RefusedError, unexpected
 from mantis_research.core.sidecar import ResearchSidecar, project_for_agent
 from mantis_research.interface.research_service import (
     RUN_RECORD_NAME,
@@ -62,11 +67,16 @@ from mantis_research.interface.research_service import (
     run_research,
     seat_report,
     seat_report_if_queued,
+    told_entry,
     uses_local_seat,
 )
 from mantis_research.interface.seat import process_is_alive
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Iterable, Mapping
+
+    from mcp_types import CallToolResult, InputRequiredResult, Tool
+
     from mantis_research.core.progress import ProgressCallback, RunEvent
 
 _SERVER_NAME = 'mantis-research'
@@ -96,7 +106,7 @@ _LIST_LIMIT = 50
 log = structlog.get_logger(__name__)
 
 
-class IncompleteRunError(RuntimeError):
+class IncompleteRunError(RefusedError):
     """The run produced no epistemic sidecar, so it produced no answer.
 
     Raised instead of returning the partial result. The sidecar is the product
@@ -113,7 +123,8 @@ def _incomplete(
 
     ``blame`` comes from :func:`missing_product`, which is also what the CLI's
     exit code reads — so the reason an agent is given and the reason an operator
-    is given cannot drift apart.
+    is given cannot drift apart. An agent is told where a failed sidecar turn's
+    error is; an operator reads it quoted.
     """
     outputs_dir = manifest.get('outputs_dir') or manifest.get('batch_name', '')
     # The manifest lists a sidecar path only once the synthesis stage ran.
@@ -151,7 +162,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
         'question': manifest['question'],
         'assurance': manifest['assurance'],
         'cost': manifest['cost'],
-        'stages': manifest['stages'],
+        'stages': _told_stages(manifest['stages']),
         'outputs': manifest['outputs'],
         # Where the run lives and what it is called, so a caller that wants to
         # poll or resume has them from the result in hand (T9c). Both are on
@@ -160,7 +171,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
         'batch_name': manifest.get('batch_name'),
         # The run's second outcome (ADR-0011). Absent on run records written
         # before the field, which a resume still reads: unknown, not fine.
-        'sidecar': manifest.get('sidecar') or _UNKNOWN_SIDECAR,
+        'sidecar': told_entry(manifest.get('sidecar') or _UNKNOWN_SIDECAR),
         # Which web-search index each brief read, and how much the briefs' cited
         # pages overlap (ADR-0012). Briefs that cite the same pages are one source
         # read twice. Absent on a manifest built before either field.
@@ -175,7 +186,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
     # those are, and why, is decided once in `missing_product` — the CLI's exit
     # code reads the same call, so the two surfaces cannot disagree about what a
     # run delivered.
-    blame = missing_product(manifest)
+    blame = missing_product(manifest, quote_sidecar_error=False)
     if blame is not None:
         raise _incomplete(manifest, sidecar_path, blame)
     if sidecar_path is not None and sidecar_path.exists():
@@ -464,6 +475,10 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     deliver one and wrong for a caller asking how a run went. Polling must
     answer the question, not hand back an exception to interpret.
 
+    The paths are those of ``run_dir``, where the record was found. They differ
+    from the ones in the record when the run was moved, which the refusals say how
+    to do.
+
     A run that has not finished also reports the ``artifacts`` already on disk
     under ``run_dir``, so a lagging record cannot hide them, and a run queued
     for the local seat reports the queue as ``seat`` (T1f).
@@ -477,10 +492,13 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         # `failed` — a run that ended on an exception — is a finished run that
         # did not succeed, not a fifth state: the vocabulary stays closed.
         state = 'finished'
+    recorded_dir = record.get('outputs_dir')
+    here = recorded_dir is not None and Path(recorded_dir).resolve() == run_dir.resolve()
+    outputs_dir = recorded_dir if here else str(run_dir.absolute())
     projection: dict[str, Any] = {
         'state': state,
         'batch_name': record.get('batch_name'),
-        'outputs_dir': record.get('outputs_dir'),
+        'outputs_dir': outputs_dir,
         'question': record.get('question'),
         'question_slug': record.get('question_slug'),
         'started_at': record.get('started_at'),
@@ -490,11 +508,11 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         'dry_run': record.get('dry_run') is True,
         # Mid-run each entry carries `state`, and `exit_code` stays null until
         # the stage is done; a finished record carries `exit_code` alone.
-        'stages': record.get('stages') or {},
+        'stages': _told_stages(record.get('stages') or {}),
         'current_stage': record.get('current_stage'),
-        'sidecar': record.get('sidecar') or _UNKNOWN_SIDECAR,
+        'sidecar': told_entry(record.get('sidecar') or _UNKNOWN_SIDECAR),
         'cost': record.get('cost') or {},
-        'outputs': record.get('outputs') or {},
+        'outputs': _moved(record.get('outputs') or {}, recorded_dir, outputs_dir),
     }
     if status == 'dispatching':
         projection['artifacts'] = _artifacts_on_disk(run_dir)
@@ -503,8 +521,38 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         if seat is not None:
             projection['seat'] = seat
     if record.get('error'):
-        projection['error'] = record['error']
+        projection['error'] = _told_error(str(record['error']), run_dir)
     return projection
+
+
+def _told_stages(stages: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {stage: told_entry(entry) for stage, entry in stages.items()}
+
+
+def _moved(value: Any, old: str | None, new: str | None) -> Any:
+    """An ``outputs`` block with each path under ``old`` put under ``new``."""
+    if old == new or old is None or new is None:
+        return value
+    if isinstance(value, dict):
+        return {key: _moved(inner, old, new) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_moved(inner, old, new) for inner in value]
+    path = Path(str(value))
+    return str(new / path.relative_to(old)) if path.is_relative_to(old) else value
+
+
+def _told_error(recorded: str, run_dir: Path) -> str:
+    """What a poller is told of the exception that ended a run.
+
+    The record keeps the exception's ``repr``. A refusal is in mantis's own words
+    and is passed on; of any other error, only the type is.
+    """
+    named = re.match(r'(\w+)\(', recorded)
+    if named and named[1] == RefusedError.__name__:
+        return recorded
+    # Some exceptions' repr is their message (pydantic's is), and names no type.
+    what = unexpected(named[1]) if named else 'unexpected error'
+    return f'{what}; the details are in {run_dir / RUN_RECORD_NAME}'
 
 
 async def research_status(
@@ -540,7 +588,9 @@ async def research_status(
     root that holds a record, newest first, each described as above plus
     ``age_s`` (seconds since it started), ``question_slug`` and ``batch_name``.
     At most 50 are listed; ``truncated`` counts the older ones left out. A record
-    that cannot be read is listed with state ``unknown`` and a ``detail``.
+    that cannot be read is listed with state ``unknown`` and a ``detail``. An empty
+    list carries a ``detail`` that says where this looked and how to bring a run
+    kept elsewhere.
     """
     # Off the loop: the read can pause for a writer, and the artifact listing
     # walks the run directory.
@@ -560,7 +610,7 @@ def _status(outputs_dir: str) -> dict[str, Any]:
             'outputs_dir': outputs_dir,
             'detail': (
                 f'no run record at {record_path}. Either the run never started, '
-                f'or this is not a run directory.'
+                f'or this is not a run directory. {_where_runs_are()}'
             ),
         }
     try:
@@ -568,6 +618,16 @@ def _status(outputs_dir: str) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         return {'state': 'unknown', 'outputs_dir': outputs_dir, 'detail': str(exc)}
     return _project(record, record_path.parent)
+
+
+def _where_runs_are() -> str:
+    """Where this server keeps its runs, and how to bring it one kept elsewhere."""
+    return (
+        f'This server keeps its runs under {paths.outputs_root()}. A run made by another '
+        f'release, or from the command line, may be under another folder. Move its '
+        f'outputs/<run>, state/<run> and transcripts/<run> under {paths.data_root()}, or set '
+        f'MANTIS_HOME to the folder that holds those three and restart the server.'
+    )
 
 
 def _list_runs() -> dict[str, Any]:
@@ -599,6 +659,8 @@ def _list_runs() -> dict[str, Any]:
         entry['outputs_dir'] = entry.get('outputs_dir') or str(run_dir)
         entries.append((started, entry))
     entries.sort(key=lambda pair: pair[0], reverse=True)
+    if not entries:
+        return {'runs': [], 'truncated': 0, 'detail': _where_runs_are()}
     return {
         'runs': [entry for _, entry in entries[:_LIST_LIMIT]],
         'truncated': max(0, len(entries) - _LIST_LIMIT),
@@ -746,7 +808,7 @@ def _detach(
             f'{_NAMING_TIMEOUT_S:.0f}s — it failed before dispatch. Re-run '
             'with detach=false to see the error.'
         )
-        raise RuntimeError(msg)
+        raise RefusedError(msg)
     handle: dict[str, Any] = {'state': 'running', **identity}
     if uses_local_seat(str(identity.get('assurance')), dry_run=bool(identity.get('dry_run'))):
         handle['seat'] = seat_report(str(identity.get('batch_name')))
@@ -970,9 +1032,82 @@ async def research(
     )
 
 
+def _with_reasons(
+    tool: Callable[..., Awaitable[dict[str, Any]]],
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Report a tool's failure to the client: a refusal by its text, the rest by type.
+
+    The SDK sends the client the text of a ``ToolError`` and of no other
+    exception. A refusal is written for the caller (:class:`RefusedError`). The
+    text of any other error is not ours to send: it can quote a request's headers
+    or a process's output, so it goes to the log with its traceback.
+    """
+
+    @functools.wraps(tool)
+    async def call(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return await tool(*args, **kwargs)
+        except RefusedError as exc:
+            raise ToolError(str(exc)) from exc
+        except Exception as exc:
+            log.exception('tool call failed')
+            msg = f"{unexpected(type(exc).__name__)}; the details are in the server's log"
+            raise ToolError(msg) from exc
+
+    return call
+
+
+class _StrictServer(MCPServer):
+    """An ``MCPServer`` that refuses an argument its tools do not take.
+
+    The SDK drops such an argument and calls the tool without it, so a misspelt
+    ``dry_run`` bought the research. Every call and every listing goes through
+    these two methods, which makes this the one place for all the tools. What a
+    tool takes is read from its schema, which leaves out what the SDK injects.
+    """
+
+    async def list_tools(self) -> list[Tool]:
+        """List the tools with schemas that say no other argument is taken."""
+        return [
+            tool.model_copy(
+                update={'input_schema': {**tool.input_schema, 'additionalProperties': False}}
+            )
+            for tool in await super().list_tools()
+        ]
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """Call a tool, or refuse the call over an argument the tool does not take."""
+        for tool in await self.list_tools():
+            if tool.name == name:
+                _refuse_unknown_arguments(name, arguments, tool.input_schema['properties'])
+        return await super().call_tool(name, arguments, context)
+
+
+def _refuse_unknown_arguments(tool: str, given: Iterable[str], known: Iterable[str]) -> None:
+    """Raise naming every argument in ``given`` that is not in ``known``.
+
+    The values are left out: one may be a key put in the wrong place.
+    """
+    names = list(known)
+    unknown = []
+    for argument in given:
+        if argument in names:
+            continue
+        close = difflib.get_close_matches(argument, names, n=1)
+        unknown.append(f'{argument!r} (did you mean {close[0]!r}?)' if close else repr(argument))
+    if unknown:
+        msg = (
+            f'{tool} does not take {", ".join(unknown)}. Nothing was run. '
+            f'It takes: {", ".join(names)}.'
+        )
+        raise ToolError(msg)
+
+
 def build_server() -> MCPServer:
     """Construct the MCP server with the ``research`` tool registered."""
-    server = MCPServer(_SERVER_NAME)
-    server.tool()(research)
-    server.tool()(research_status)
+    server = _StrictServer(_SERVER_NAME)
+    server.tool()(_with_reasons(research))
+    server.tool()(_with_reasons(research_status))
     return server

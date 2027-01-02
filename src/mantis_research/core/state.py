@@ -57,6 +57,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # Runtime import, not a type-checking one: pydantic resolves a field's
 # annotation against module globals when the model class is built, and
 # `SynthesisState.sidecar_status` is annotated with this enum.
+from mantis_research.core.errors import told
 from mantis_research.core.sidecar import SidecarOutcome
 
 if TYPE_CHECKING:
@@ -100,6 +101,10 @@ class TopicState(BaseModel):
     started_at: str | None = None
     completed_at: str | None = None
     last_error: str | None = None
+    # What a caller may read of `last_error`, which can hold a provider's or a
+    # process's own words (core/errors.py). Additive optional field (I4); absent
+    # on every historical state file, which reads as "nobody knows whose words".
+    last_error_told: str | None = None
     # PID of the process that put this topic IN_FLIGHT, written in so a later
     # run can read it back and tell an owner that is still working from one that
     # is gone. Additive optional field (I4); absent on every historical state
@@ -163,15 +168,19 @@ class TopicState(BaseModel):
     def mark_done(self) -> None:
         self.status = TopicStatus.DONE
         self.completed_at = _iso_now()
-        self.last_error = None
+        self.last_error = self.last_error_told = None
+
+    def _keep_error(self, error: str) -> None:
+        self.last_error = str(error)
+        self.last_error_told = told(error)
 
     def mark_failed(self, error: str) -> None:
         self.status = TopicStatus.FAILED
-        self.last_error = error
+        self._keep_error(error)
 
     def mark_rate_limited(self, error: str = 'rate_limit') -> None:
         self.status = TopicStatus.RATE_LIMITED
-        self.last_error = error
+        self._keep_error(error)
 
     def mark_dead(self, reason: str) -> None:
         """Record that the process which claimed this topic is gone.
@@ -181,17 +190,17 @@ class TopicState(BaseModel):
         not DONE, so the next invocation re-attempts it (I5).
         """
         self.status = TopicStatus.DEAD
-        self.last_error = reason
+        self._keep_error(reason)
         self.owner_pid = None
 
     def mark_blocked(self, reason: str) -> None:
         self.status = TopicStatus.BLOCKED_UPSTREAM
-        self.last_error = reason
+        self._keep_error(reason)
 
     def reset_for_retry(self, error: str) -> None:
         """Move back to PENDING after a non-rate-limit failure (for retry)."""
         self.status = TopicStatus.PENDING
-        self.last_error = error
+        self._keep_error(error)
 
     def clear_session(self) -> None:
         """Drop the session identity so the next attempt mints its own.
@@ -270,6 +279,7 @@ class SynthesisState(TopicState):
     # which reads as NOT_RUN — the attempt predates the record.
     sidecar_status: SidecarOutcome | None = None
     sidecar_error: str | None = None
+    sidecar_error_told: str | None = None  # as `last_error_told` is to `last_error`
 
     @property
     def settled(self) -> bool:
