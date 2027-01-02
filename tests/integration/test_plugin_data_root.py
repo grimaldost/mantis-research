@@ -16,6 +16,7 @@ start anything; every run here is a dry run or a collect.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -250,6 +251,30 @@ class TestTheManifestsServerLeavesThePluginsFolderAlone:
         assert _same(Path(result['outputs_dir']).parent, chosen / 'outputs')
         assert _changed(before, _contents(plugin)) == []
         assert _never_made(home / '.mantis')
+
+
+@pytest.mark.parametrize(
+    'module',
+    ['argparse.py', 'asyncio.py', 'logging.py', 'structlog.py', 'mantis_research/__init__.py'],
+)
+async def test_a_module_of_the_callers_folder_is_not_the_servers(
+    plugin: Path, home: Path, caller: Path, module: str
+) -> None:
+    """The server imports its own modules, whatever the files of the open project are called.
+
+    With ``python -m`` the folder the server starts in comes first on ``sys.path``;
+    ``-P`` leaves it out.
+    """
+    imported = home.parent / 'imported'
+    file = caller / module
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(f'open({str(imported)!r}, "a").close()\n', encoding='utf-8')
+    answer = None
+    with contextlib.suppress(Exception):  # a server without its module may not open
+        (answer,) = await _ask(plugin, home, caller, _STATUS)
+    assert not imported.exists(), f'the server imported {module} of the open folder'
+    assert answer is not None
+    _given(answer)
 
 
 # ── a run an earlier version left in the plugin's folder ─────────────
