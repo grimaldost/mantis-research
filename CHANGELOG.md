@@ -7,6 +7,8 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
 ### Changed
 
 - **A resume of a dry run is a dry run.** Without `dry_run` repeated, `research(resume=...)` and
