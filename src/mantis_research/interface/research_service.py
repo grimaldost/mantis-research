@@ -1038,6 +1038,9 @@ def _collect_finished(
     record as it is. ``None`` when the record lacks a field the manifest needs,
     and the caller then falls back to a full resume.
     """
+    substrates = _recorded_substrates(record)
+    if not substrates:
+        return None
     try:
         stages = {str(stage): int(entry['exit_code']) for stage, entry in record['stages'].items()}
         manifest = _manifest(
@@ -1045,7 +1048,7 @@ def _collect_finished(
             batch_name=str(record['batch_name']),
             assurance=str(record['assurance']),
             slug=str(record['question_slug']),
-            substrates=_recorded_substrates(record),
+            substrates=substrates,
             results=stages,
             dry_run=False,
             search_engines=record.get('search_engines'),
@@ -1070,7 +1073,7 @@ def _collect_finished(
 
 
 def _recorded_substrates(record: Mapping[str, Any]) -> list[str]:
-    """The substrates a finished run asked for.
+    """The substrates a run asked for, in its order; empty when its record names none.
 
     A terminal record written before it carried ``substrates`` still names
     them, as the brief files the manifest lists, one ``<substrate>.md`` each.
@@ -1078,7 +1081,9 @@ def _recorded_substrates(record: Mapping[str, Any]) -> list[str]:
     recorded = record.get('substrates')
     if recorded:
         return [str(sub) for sub in recorded]
-    return [Path(str(brief)).name.removesuffix('.md') for brief in record['outputs']['briefs']]
+    outputs = record.get('outputs')
+    briefs = outputs.get('briefs') if isinstance(outputs, dict) else None
+    return [Path(str(brief)).name.removesuffix('.md') for brief in briefs or []]
 
 
 def resume_research(
@@ -1095,6 +1100,10 @@ def resume_research(
     their per-model briefs. What was missing was a way in, so recovery meant
     harvesting those briefs by hand. This is that entry point: a consumer of
     state that already exists, not new bookkeeping.
+
+    The models, the primary brief and the journal come from the record. A record
+    that names no model is refused, since the default set would buy briefs nobody
+    asked for. A resume of a dry run is a dry run.
     """
     resolved = resolve_resume_dir(run_dir)
     record = read_run_record(resolved)
@@ -1104,6 +1113,8 @@ def resume_research(
     except KeyError as exc:
         msg = f'run record at {resolved} is missing {exc.args[0]!r}'
         raise ValueError(msg) from exc
+    # Collecting a dry run must not turn it into a paid one.
+    dry_run = dry_run or record.get('dry_run') is True
 
     if not dry_run and is_finished_record(record):
         collected = _collect_finished(record, on_event)
@@ -1130,20 +1141,28 @@ def resume_research(
             }
         )
 
-    substrates = list(record.get('substrates') or []) or None
+    substrates = _recorded_substrates(record)
+    if not substrates:
+        msg = (
+            f'run record at {resolved} names no model: it has no "substrates" list and '
+            f'no brief paths under "outputs". It is not resumed with the default set; '
+            f'ask the question again, naming the substrates.'
+        )
+        raise ValueError(msg)
     return run_research(
         question,
         assurance=str(record.get('assurance') or 'fast'),
         substrates=substrates,
+        # A record written before these were kept takes the defaults.
+        primary=str(record.get('primary') or ''),
+        journal=record.get('journal') is True,
         batch_name=batch_name,
         dry_run=dry_run,
         log_level=log_level,
         on_event=on_event,
         context_dirs=[str(d) for d in record.get('context_dirs') or []],
         _resume_history=history,
-        _resume_engines=_resumed_engines(
-            record, substrates or list(_DEFAULT_SUBSTRATES), RunDirs('batch', batch_name)
-        ),
+        _resume_engines=_resumed_engines(record, substrates, RunDirs('batch', batch_name)),
     )
 
 
@@ -1311,6 +1330,9 @@ def run_research(
         'batch_name': name,
         'assurance': assurance,
         'substrates': subs,
+        # With the substrates, what a resume asks for again.
+        'primary': primary_ref,
+        'journal': journal,
         # In the identity so that every write of the record carries it; each
         # write replaces the whole document.
         'search_engines': search_engines,
@@ -1411,14 +1433,16 @@ def run_research(
         recorder.close()
         # The record keeps each stage's timings beside its exit code, and what
         # the run started with: `started_at` orders the run listing, and a
-        # resume asks the research stage for `substrates` again. The manifest
-        # returned to the caller keeps its shape.
+        # resume asks for `substrates`, `primary` and `journal` again. The
+        # manifest returned to the caller keeps its shape.
         if persist:
             _write_run_record(
                 dirs,
                 {
                     **manifest,
                     'substrates': subs,
+                    'primary': primary_ref,
+                    'journal': journal,
                     'context_dirs': readable,
                     'started_at': started_at,
                     'stages': recorder.finished_stages(results),

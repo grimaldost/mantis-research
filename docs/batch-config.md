@@ -51,7 +51,7 @@ an explicit id (e.g. `claude-opus-4-8`) is used verbatim. `effort` defaults to
 
 | Field | Default | Meaning |
 |---|---|---|
-| `max_parallel_topics` | `4` | Concurrent topics per stage run (override per run with `--parallel`). |
+| `max_parallel_topics` | `4` | Concurrent topics per stage run (override per run with `--parallel`). It speeds up the paid research stage (`openrouter`). The machine's `claude` calls go out one at a time whatever it says, so on a stage that drives `claude` the other topics wait for the seat. With `MANTIS_LOCAL_AGENT=opencode` the synthesis-family stages take no seat. |
 | `max_retries_per_stage` | `2` | Attempts per topic within one run. |
 | `rate_limit_backoff_minutes` | `30` | Sleep after a rate-limited attempt (interruptible). |
 | `generic_failure_backoff_minutes` | `5` | Sleep after other failures (interruptible). |

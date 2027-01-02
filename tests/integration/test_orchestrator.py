@@ -148,8 +148,8 @@ class TestAbandonedTopics:
         stage = FakeStage(results={'1': [AttemptResult.ok(output_bytes=10)]})
         rc = await _make_orchestrator(stage, _config_with_topics(1), tmp_path).run()
         assert rc == 0
-        # It was re-attempted (DEAD is not DONE) and the reap left a reason
-        # naming the vanished owner rather than a null last_error.
+        # It was re-attempted (DEAD is not DONE). The mark and its reason are
+        # gone by now; test_abandoned_topics_are_marked_dead.py reads them.
         assert stage.calls == ['1']
         record = json.loads((state_dir / '1.json').read_text(encoding='utf-8'))
         assert record['status'] == 'done'

@@ -66,11 +66,16 @@ Arguments:
   Pass its output directory (the `outputs_dir` of the run you lost, e.g.
   `outputs/research-my-question-20260811T101500Z`). Stages that already finished
   are skipped, and the question and settings come from that run's own record, so
-  `question` is ignored. Cheaper and more faithful than re-asking: the per-model
+  `question` is ignored: the same substrates in the same order, `primary` and
+  `journal`. A run recorded by an earlier release may not have kept `primary` and
+  `journal`, and takes their defaults; a record that names no model at all is
+  refused. Cheaper and more faithful than re-asking: the per-model
   briefs a lost run already paid for are reused rather than bought again. Passed
   a finished run, it is the **collect** call: it returns that run's result in
   the same call, whatever `detach` says. A failed run is re-run instead, and a
-  run whose sidecar failed has its sidecar retried.
+  run whose sidecar failed has its sidecar retried. Collecting or resuming a dry
+  run stays a dry run: it buys nothing and says `"dry_run": true`. To run it for
+  real, make the original call again without `dry_run`.
 - `context_dirs` — directories the local Claude turns (synthesis, sidecar,
   falsification, evaluation) may read, as absolute paths: for example the
   project the question is about. Those turns start in an empty directory of
@@ -204,11 +209,15 @@ OpenRouter research spend — the local-seat stages add time, not metered dollar
   synthesis, sidecar, journal, falsification, claude-prior and evaluation turns
   take the lock.
 
-**A local-seat stage is silent while the model thinks, and that is normal.** It
-reports every **20 s of silence** while its child works; a run also reports when
-it is named, at each stage boundary, per substrate, every 5 s while queued for
-the seat, and through any backoff. The one genuinely quiet stretch is a single
-research substrate, which says nothing between starting and finishing.
+**A local-seat stage is silent while the model thinks, and that is normal.** Its
+child is heard only when it writes output, reported at most once every **20 s**;
+a turn that writes nothing reports nothing. A run also reports when it is named,
+at each stage boundary, per substrate, every 5 s while queued for the seat, and
+through any backoff, and a blocking call gets a keepalive every 60 s. So a quiet
+stretch does not say the run stopped. To know whether it is alive, poll
+`research_status`: `running` means the server process that owns the run is still
+there, and `abandoned` means it is gone (resume the run). A child that stays
+silent for 10 minutes is killed and its turn fails.
 
 **A plain call to a seat tier returns a handle; collect the answer with
 `resume`.** A single tool call may not outlive your client's ceiling, and a run
@@ -226,7 +235,9 @@ a run whose `sidecar.status` is `failed` re-enters the synthesis stage for the
 sidecar alone, and both follow `detach` like a new run, so read `ok` and
 `sidecar.status` before collecting. Collect on `research_status` reporting
 `finished`, never on files appearing in the run directory: a sidecar file from a
-failed attempt can be there before the stage settles. A run left `abandoned` by
+failed attempt can be there before the stage settles. A detached dry run is
+collected the same way and stays one: nothing is bought, and both its status and
+its result say `dry_run: true`. A run left `abandoned` by
 a server that went away is re-entered by the same call, which detaches or blocks
 by that run's own tier. A subagent
 calling this tool keeps the detached default and collects this way; pass
@@ -240,7 +251,9 @@ directory; `resume` refuses one there and says how to get it back. Separately,
 no internal wait exceeds half `runner.caller_idle_budget_seconds` (default
 1500 s), so a rate-limited substrate cannot sit past your window.
 
-**Reading a poll.** While a run is in flight, `research_status` answers `state:
+**Reading a poll.** `dry_run` is `true` for a dry run, which ends `finished`
+and `ok` but wrote none of the files it lists. While a run is in flight,
+`research_status` answers `state:
 "running"` and its `stages` map fills in as the run goes. Each entry carries
 `state` — `running`, `waiting` (queued for the local Claude seat, or backing off
 after a rate limit; the run is alive) or `done` — plus `started_at`, and

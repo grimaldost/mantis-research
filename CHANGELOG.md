@@ -7,6 +7,36 @@ releases (starting with 0.1.0).
 
 ## [Unreleased]
 
+### Changed
+
+- **A resume of a dry run is a dry run.** Without `dry_run` repeated, `research(resume=...)` and
+  `mantis research --resume` ran a dry run's directory for real, so collecting a detached dry run,
+  as the skill says to collect a detached run, bought the research. It now buys nothing and says
+  `dry_run: true`. **For callers:** to run it for real, make the original call again without
+  `dry_run`.
+- **A resume of a record that names no model is refused.** With neither a `substrates` list nor
+  brief paths in it, a resume ran the default set. It now raises, naming what is missing, before
+  any provider is called.
+
+### Fixed
+
+- **A resume dropped `primary` and `journal`.** The synthesis anchored on the first substrate and a
+  requested journal was not written. The run record now keeps both. A record written by an earlier
+  release takes their defaults.
+- **A resume of a run recorded before 0.6.0 bought the default models.** Those records carry no
+  `substrates` list, so a resume that had stages left ran `openai`, `deepseek` and `google`. The
+  list is now read from the brief paths the record lists, in their order.
+- **The sidecar turn ignored `runner.child_idle_timeout_minutes`.** It was always killed after 10
+  minutes of silence, also with the window set longer or switched off.
+- **A retry of the sidecar alone wrote the journal again.** A journal already written from the same
+  synthesis is now kept.
+- **`research_status` did not say that a run was a dry run.** Each run it reports now carries
+  `dry_run`.
+- **The skill said a working child is reported every 20 s of silence.** A child is heard only when
+  it writes, at most once every 20 s. The skill now says so, and how to tell that a run is alive.
+- **The docs promised parallel topics on every stage.** The machine's `claude` calls go out one at
+  a time; `max_parallel_topics` and `--parallel` count on the paid research stage.
+
 ## [0.11.1] - 2026-12-27
 
 ### Fixed

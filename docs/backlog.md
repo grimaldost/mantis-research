@@ -493,6 +493,41 @@ impossible — the run now raises rather than handing back the briefs — so the
 pilot's first job is to confirm that refusal actually surfaces through the
 harness, not to produce a score.
 
+### MANT-B66 — Share the local seat among the topics of one run
+
+The seat lock is taken per call, so the topics of one run queue for it like
+separate runs, and `max_parallel_topics` does nothing on a stage that drives
+`claude`. Let the topics of a run share the seat, if someone runs batches through
+Claude. **M** · *review*
+
+### MANT-B67 — A sidecar killed for silence is asked for three times
+
+`_emit_sidecar` re-asks on any failed turn. The other turns treat a watchdog kill
+as a precondition with one attempt, since asking again ends the same way; a mute
+sidecar holds the seat for three windows. **S** · *review*
+
+### MANT-B68 — A topic held by a live owner is attempted again
+
+A second run over the same batch does not mark such a topic `dead`, and then
+executes it beside the first. `docs/architecture.md` lists `in_flight` as
+re-attempted, so this may be intended. Read in the code, not reproduced. **S** ·
+*review*
+
+### MANT-B69 — A retry of a failed journal turn buys the sidecar again
+
+The synthesis attempt emits the sidecar on every entry, including one whose state
+already records it as `ok` and that is there only for the journal. Read in the
+code, not reproduced. **S** · *review*
+
+### MANT-B70 — A collect can be refused for a moment after `finished`
+
+The run record says `finished` before the server lets go of the run
+(`_HELD_RUNS` in `interface/mcp/server.py`), so a collect made in between gets the
+"still running" handle instead of the result; the next one works.
+`test_a_fast_resume_detaches_by_default_and_then_collects` failed once that way on
+a loaded machine. Let a collect of a finished record wait for the release. **S** ·
+*review*
+
 ---
 
 # Retire / fold candidates

@@ -97,7 +97,8 @@ the whole pipeline; the orchestrator knows nothing else.
   same contract.
 
 The **orchestrator** (`interface/orchestrator.py`) runs any Stage generically:
-per-topic concurrency (`runner.max_parallel_topics`), retries with
+per-topic concurrency (`runner.max_parallel_topics`; calls to the local `claude`
+CLI still go out one at a time), retries with
 rate-limit-aware backoff, state persistence around every attempt, graceful
 SIGINT handling, and progress reporting. The CLI reaches it through one
 dispatch table — `STAGE_REGISTRY` in
