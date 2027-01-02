@@ -23,9 +23,9 @@ mantis_research …` is equivalent everywhere.
    subscription — run where an authenticated Claude Code CLI lives.
    Research-only runs (OpenRouter) work without it.
 3. **Data root.** All state/output directories resolve under one data root:
-   the project root in a checkout, `~/.mantis` when the package runs from
-   Claude Code's plugin cache, or the current working directory for an
-   installed tool — `cd` to where you want the run's tree before starting.
+   the project root in a checkout, `~/.mantis` when the package runs as a
+   plugin, or the current working directory for an installed tool — `cd` to
+   where you want the run's tree before starting.
    `MANTIS_HOME` overrides all three (see [Where files land](#where-files-land)).
 
 ## Author the config
@@ -181,17 +181,41 @@ Every path below is relative to the **data root**, which `core/paths.py`
 `data_root()` resolves in this order:
 
 1. `MANTIS_HOME`, when it is set (environment or `.env`; `~` is expanded).
-2. `~/.mantis`, when the package runs from Claude Code's plugin cache
-   (`~/.claude/plugins/cache/…`). The cache keeps one directory per plugin
-   version, so runs kept there were left behind by each upgrade and deleted
-   when the old version was pruned.
-3. Otherwise the project root: the repository root in a checkout (unchanged),
-   or the current working directory for an installed tool.
+2. `~/.mantis`, when the package runs as a plugin: the plugin's manifest opens
+   the server with `--plugin`, wherever the plugin's folder is, and a package in
+   Claude Code's plugin cache (`~/.claude/plugins/cache/…`) counts as one
+   without it. A harness that watches the plugin folder can end the session when
+   a file changes there, and the cache keeps one directory per plugin version,
+   which is deleted when the version is pruned.
+3. Otherwise the project root: the repository root in a checkout, or the
+   current working directory for an installed tool.
+
+| Opened as | Data root without `MANTIS_HOME` |
+|---|---|
+| The plugin, from the cache, a clone or a copy (`claude --plugin-dir …`) | `~/.mantis` |
+| `mantis …` or `python -m mantis_research.interface.mcp` in a checkout | the checkout |
+| `mantis …` or `mantis-mcp`, installed as a tool | the working directory |
 
 The seat lock (`state/claude-seat.lock`) sits under the same root, so every
-plugin version on the machine queues on one lock. Config files still resolve
-against the project root. The MCP `research_status` tool returns the data root
-it is using as `data_root`.
+plugin version on the machine queues on one lock. The plugin and the command
+line of the same checkout have different roots, so each has its own lock and the
+two can drive the local `claude` at the same time; set `MANTIS_HOME` to one
+folder for both to have them queue. Config files still resolve against the
+project root. The MCP `research_status` tool returns the data root it is using
+as `data_root`.
+
+**The plugin's folder still gets a `.venv`.** The manifest opens the server with
+`uv run --project <plugin folder>`, and `uv` creates the environment there the
+first time, or completes one that lacks packages. That write is `uv`'s, and
+`MANTIS_HOME` does not move it. Where a harness watches the folder, run
+`uv sync --project <plugin folder>` before the first session.
+
+**Runs a plugin left in its own folder** stay there: nothing is moved, copied or
+deleted. Up to 0.11.1 a plugin outside the cache, such as a clone opened with
+`--plugin-dir`, kept its runs in the clone. A resume of one is refused, and the
+refusal names the two ways back described below, for that folder.
+`research_status` lists only the runs under the data root; one in another folder
+is still reported when you pass its `outputs_dir`.
 
 **Runs from 0.5.1 and earlier in a plugin install** stayed in that version's
 cache directory (`~/.claude/plugins/cache/<marketplace>/mantis-research/<version>/`).

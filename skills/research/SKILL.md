@@ -244,10 +244,9 @@ calling this tool keeps the detached default and collects this way; pass
 `detach: true` to detach a `research`-tier run as well.
 
 `research_status` also returns `data_root`, the directory runs are written under
-(`<data_root>/outputs/<run>`): `~/.mantis` when the plugin runs from Claude
-Code's plugin cache, the repository root from a clone, or whatever `MANTIS_HOME`
-names. Runs written by 0.5.1 and earlier stayed in that version's cache
-directory; `resume` refuses one there and says how to get it back. Separately,
+(`<data_root>/outputs/<run>`): `~/.mantis` for the plugin, or whatever
+`MANTIS_HOME` names. Runs an earlier release wrote in the plugin's own folder
+stayed there; `resume` refuses one and says how to get it back. Separately,
 no internal wait exceeds half `runner.caller_idle_budget_seconds` (default
 1500 s), so a rate-limited substrate cannot sit past your window.
 
@@ -273,6 +272,8 @@ runs under `data_root`, newest first, as `runs`: each entry is described as a
 poll describes a run, plus `age_s` (seconds since it started), `question_slug` and
 `batch_name`. At most 50 are listed; `truncated` counts the older ones left out. A
 run whose record cannot be read is listed with `state: "unknown"` and a `detail`.
+An empty list carries a `detail` too: where this looked, and how to bring a run
+kept in another folder.
 Take the `outputs_dir` of the entry you want and poll it or pass it as `resume`.
 
 **How long a queued run will wait.** While a run is queued for the local seat,

@@ -3,8 +3,8 @@
 The project root is the directory containing ``pyproject.toml``; config lookup
 resolves against it. All runtime directories (state, outputs, logs,
 transcripts) sit at the **data root** (:func:`data_root`), which is the project
-root in a checkout and a stable per-user directory when the package runs from
-Claude Code's versioned plugin cache. This module returns ``Path`` objects only
+root in a checkout and a stable per-user directory when the package runs as a
+plugin. This module returns ``Path`` objects only
 — it does NOT create directories. Callers create what they need (directories
 are created at write time inside the relevant adapter or stage).
 """
@@ -48,9 +48,21 @@ def project_root() -> Path:
 #: below them in one directory per marketplace, plugin and version.
 _PLUGIN_CACHE_PARTS = ('.claude', 'plugins', 'cache')
 
-#: The per-user data root a plugin-cache install falls back to, under the home
-#: directory.
+#: The per-user data root of a plugin, under the home directory.
 _USER_DATA_DIR = '.mantis'
+
+#: Whether the plugin's manifest opened this process (:func:`open_as_plugin`).
+_opened_as_plugin = False
+
+
+def open_as_plugin() -> None:
+    """Record that this process serves a plugin, for :func:`data_root`.
+
+    The folder cannot say so: a copy used as a plugin can be a clone with its
+    ``.git``, like a developer's checkout. Whoever opened the process knows.
+    """
+    global _opened_as_plugin
+    _opened_as_plugin = True
 
 
 def in_plugin_cache(path: Path) -> bool:
@@ -66,21 +78,24 @@ def _resolve_data_root(
     override: str | None,
     home: Path,
     project_root: Path,
+    as_plugin: bool = False,
 ) -> Path:
     """Decide where runtime data lives, from the facts passed in (pure).
 
     An explicit ``override`` (``MANTIS_HOME``) wins; an empty one counts as
     unset, which is what a bare ``MANTIS_HOME=`` line in a ``.env`` reads as.
-    Otherwise a package running from the plugin cache writes under
-    ``<home>/.mantis``: the cache keeps one directory per plugin version, so
-    data kept there is left behind by every upgrade and deleted with the old
-    version, and two versions would each hold their own seat lock. Anything
-    else — a checkout, or an installed wheel's working-directory fallback —
-    keeps the project root, so existing trees stay where they are.
+    Otherwise a package opened as a plugin, or running from the plugin cache,
+    writes under ``<home>/.mantis``. The plugin's folder is no place for data: a
+    launcher may watch it and end the session when a file changes there, and the
+    cache keeps one directory per plugin version, so data kept there is left
+    behind by every upgrade and deleted with the old version, and two versions
+    would each hold their own seat lock. Anything else — a checkout, or an
+    installed wheel's working-directory fallback — keeps the project root, so
+    existing trees stay where they are.
     """
     if override:
         return Path(override).expanduser()
-    if in_plugin_cache(package_file):
+    if as_plugin or in_plugin_cache(package_file):
         return home / _USER_DATA_DIR
     return project_root
 
@@ -99,6 +114,7 @@ def data_root() -> Path:
         override=settings.MANTIS_HOME,
         home=Path.home(),
         project_root=project_root(),
+        as_plugin=_opened_as_plugin,
     ).absolute()
 
 

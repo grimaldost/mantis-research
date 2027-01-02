@@ -561,7 +561,9 @@ async def research_status(
     root that holds a record, newest first, each described as above plus
     ``age_s`` (seconds since it started), ``question_slug`` and ``batch_name``.
     At most 50 are listed; ``truncated`` counts the older ones left out. A record
-    that cannot be read is listed with state ``unknown`` and a ``detail``.
+    that cannot be read is listed with state ``unknown`` and a ``detail``. An empty
+    list carries a ``detail`` that says where this looked and how to bring a run
+    kept elsewhere.
     """
     # Off the loop: the read can pause for a writer, and the artifact listing
     # walks the run directory.
@@ -581,7 +583,7 @@ def _status(outputs_dir: str) -> dict[str, Any]:
             'outputs_dir': outputs_dir,
             'detail': (
                 f'no run record at {record_path}. Either the run never started, '
-                f'or this is not a run directory.'
+                f'or this is not a run directory. {_where_runs_are()}'
             ),
         }
     try:
@@ -589,6 +591,16 @@ def _status(outputs_dir: str) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         return {'state': 'unknown', 'outputs_dir': outputs_dir, 'detail': str(exc)}
     return _project(record, record_path.parent)
+
+
+def _where_runs_are() -> str:
+    """Where this server keeps its runs, and how to bring it one kept elsewhere."""
+    return (
+        f'This server keeps its runs under {paths.outputs_root()}. A run made by another '
+        f'release, or from the command line, may be under another folder. Move its '
+        f'outputs/<run>, state/<run> and transcripts/<run> under {paths.data_root()}, or set '
+        f'MANTIS_HOME to the folder that holds those three and restart the server.'
+    )
 
 
 def _list_runs() -> dict[str, Any]:
@@ -620,6 +632,8 @@ def _list_runs() -> dict[str, Any]:
         entry['outputs_dir'] = entry.get('outputs_dir') or str(run_dir)
         entries.append((started, entry))
     entries.sort(key=lambda pair: pair[0], reverse=True)
+    if not entries:
+        return {'runs': [], 'truncated': 0, 'detail': _where_runs_are()}
     return {
         'runs': [entry for _, entry in entries[:_LIST_LIMIT]],
         'truncated': max(0, len(entries) - _LIST_LIMIT),

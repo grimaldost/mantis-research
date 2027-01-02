@@ -17,6 +17,18 @@ releases (starting with 0.1.0).
 - **A resume of a record that names no model is refused.** With neither a `substrates` list nor
   brief paths in it, a resume ran the default set. It now raises, naming what is missing, before
   any provider is called.
+- **The plugin keeps its data in `~/.mantis`, wherever its folder is.** Only a plugin in Claude
+  Code's cache did; one opened from a clone or a copy wrote `outputs/`, `state/`, `logs/` and
+  `transcripts/` inside itself, where a harness that watches the plugin folder ends the session at
+  the first file. The manifest now opens the server with `--plugin`. `MANTIS_HOME` still wins, and
+  the command line, the server opened by hand and an installed tool keep the root they had.
+  **For callers:** if you open the plugin from a clone, new runs no longer go into the clone. Old
+  ones are not moved or deleted: set `MANTIS_HOME` to the clone to keep using them there, or move
+  a run's `outputs/`, `state/` and `transcripts/` folders under `~/.mantis`. The refusal of a
+  resume gives both ways for any plugin folder, and an empty `research_status` says where it
+  looked. Used from the same clone, the plugin and the command line now have a `claude` lock each.
+- **The MCP server refuses a command-line argument it does not know**, on stderr and before it
+  serves. It ignored them.
 - **The lock takes the January updates.** httpx 0.29.0, pydantic 2.14.4 and typer 0.29.3 reach a
   running copy, since the MCP server runs on this lock; the ranges the package declares do not
   change. pre-commit 4.7.0 and ty 1.5.0 reach only the development tools.

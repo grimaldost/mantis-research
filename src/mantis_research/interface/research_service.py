@@ -953,6 +953,27 @@ def _replace_with_retry(tmp: Path, path: Path) -> None:
             return
 
 
+def _in_a_plugins_folder(run_dir: Path) -> bool:
+    """True for ``<plugin>/outputs/<run>``, whichever copy of the plugin it is in."""
+    manifest = run_dir.parent.parent / '.claude-plugin' / 'plugin.json'
+    return run_dir.parent.name == 'outputs' and manifest.is_file()
+
+
+def _plugins_folder_hint(run_dir: Path) -> str:
+    """Say how to get back a run written in a plugin's own folder.
+
+    Releases before the data moved to ``~/.mantis`` left runs there, and nothing
+    moves them. As below, a resume recomputes every path from the batch name.
+    """
+    batch, plugin = run_dir.name, run_dir.parent.parent
+    return (
+        f". It sits in a plugin's folder, where runs are no longer kept: the data root is "
+        f'{paths.data_root().resolve()}. Either set MANTIS_HOME={plugin} and resume it in place '
+        f'(a server reads it when it opens), or move outputs/{batch}, state/{batch} and '
+        f'transcripts/{batch} from {plugin} under the data root and resume it there.'
+    )
+
+
 def _plugin_cache_hint(run_dir: Path) -> str:
     """Say how to get back a run written inside a plugin version's cache directory.
 
@@ -996,6 +1017,8 @@ def resolve_resume_dir(candidate: Path) -> Path:
         msg = f'{candidate} is not inside the outputs root ({root}) — refusing to resume it'
         if paths.in_plugin_cache(resolved):
             msg += _plugin_cache_hint(resolved)
+        elif _in_a_plugins_folder(resolved):
+            msg += _plugins_folder_hint(resolved)
         raise InvalidRequestError(msg)
     if not resolved.is_dir():
         msg = f'no run directory at {resolved}'

@@ -45,9 +45,8 @@ class Settings(BaseSettings):
     DISABLED_STAGES: str = ''
 
     # Data root — where runs write outputs/, state/, logs/ and transcripts/.
-    # Unset: a checkout uses its repo root, a plugin run from Claude Code's
-    # versioned cache uses ~/.mantis, and an installed tool uses the working
-    # directory (core/paths.py `data_root`).
+    # Unset: a plugin uses ~/.mantis, a checkout its repo root, and an installed
+    # tool the working directory (core/paths.py `data_root`).
     MANTIS_HOME: str | None = None
 
     # The local agent the synthesis family drives (ADR-0013): the Claude CLI by
