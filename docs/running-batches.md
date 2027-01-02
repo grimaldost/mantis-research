@@ -204,11 +204,34 @@ folder for both to have them queue. Config files still resolve against the
 project root. The MCP `research_status` tool returns the data root it is using
 as `data_root`.
 
-**The plugin's folder still gets a `.venv`.** The manifest opens the server with
-`uv run --project <plugin folder>`, and `uv` creates the environment there the
-first time, or completes one that lacks packages. That write is `uv`'s, and
-`MANTIS_HOME` does not move it. Where a harness watches the folder, run
-`uv sync --project <plugin folder>` before the first session.
+**The first opening still writes in the plugin's folder.** The manifest opens the
+server with `uv run --project <plugin folder>`: `uv` creates the `.venv` there the
+first time, or completes one that lacks packages, and Python writes the bytecode
+(`__pycache__`) of what it imports, in `.venv` and in `src`. `MANTIS_HOME` moves
+neither. Once the server has answered its first list of tools, no call writes
+there. Where a harness watches the folder, prepare it before the first session,
+and again after each update of the plugin. First the whole environment:
+
+```bash
+uv sync --frozen --project "<plugin folder>"
+```
+
+Not with `--no-dev`: `uv run` would install the development group at the first
+opening. Then the bytecode, in one of two ways:
+
+- Open the server once, with nothing to read, so that it writes what it imports and
+  ends:
+
+  ```bash
+  uv run --project "<plugin folder>" python -m mantis_research.interface.mcp --plugin < /dev/null
+  ```
+
+  In PowerShell, put `$null |` before `uv` and leave out `< /dev/null`.
+- Or set `PYTHONDONTWRITEBYTECODE=1` in the environment the harness starts in, so
+  that none is ever written. Each opening then compiles the modules again.
+
+After either, the first opening and the first research create and change no file in
+the folder (measured with uv 0.13.5 on Windows).
 
 **Runs a plugin left in its own folder** stay there: nothing is moved, copied or
 deleted. Up to 0.11.1 a plugin outside the cache, such as a clone opened with
@@ -277,6 +300,9 @@ writes no record at all where a real run's record already is); each
 `stages` entry keeps its `exit_code` and its timings, without `state`, and a
 stage that exited non-zero also keeps `error`: the status and reason its topic
 record gives (`failed: research contract unmet: ...`, `blocked_upstream: ...`).
+Beside it, `told` is what the MCP tools send in its place: the same text when it
+is mantis's own, and otherwise what happened and that the text is in this file.
+A failed `sidecar` block carries both too.
 The research stage reports done only when every requested substrate has a
 brief on disk and a recorded cost, and fails as `research contract unmet`
 otherwise; a substrate recorded `done` whose brief is gone is bought again

@@ -30,7 +30,11 @@ import structlog
 from mantis_research.core.citations import Citation, is_grounding_redirect, url_citations
 from mantis_research.core.errors import RefusedError
 from mantis_research.core.settings import settings
-from mantis_research.interface.adapters.openrouter_key import openrouter_key
+from mantis_research.interface.adapters.openrouter_key import (
+    errors_without,
+    openrouter_key,
+    without,
+)
 from mantis_research.interface.transcripts import TranscriptWriter
 
 if TYPE_CHECKING:
@@ -111,15 +115,15 @@ class OpenRouterHttpAdapter:
 
     async def preflight(self) -> None:
         """Verify the API key is accepted by hitting the credits endpoint."""
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f'{self._base_url}/credits',
-                headers=self._headers(),
-            )
-            if resp.status_code == httpx.codes.UNAUTHORIZED:
-                msg = 'OpenRouter rejected the API key (401 Unauthorized).'
-                raise RefusedError(msg)
-            resp.raise_for_status()
+        key = self._require_key()
+        with errors_without(key):
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f'{self._base_url}/credits',
+                    headers=self._headers(),
+                )
+        if not resp.is_success:
+            raise RefusedError(_key_check_refusal(resp.status_code))
 
     # ── per-call entry point ──────────────────────────────────────
 
@@ -148,18 +152,20 @@ class OpenRouterHttpAdapter:
             )
 
         cmd_label = ['POST', f'{self._base_url}/chat/completions', f'model={options.model}']
+        key = self._require_key()
         start = time.monotonic()
         async with TranscriptWriter(transcript_path, cmd_label) as tx:
             tx.append_line(f'# Request body (model={options.model})\n')
             tx.append_line(_pretty_json(body))
             tx.append_line('\n# Response\n')
             try:
-                async with httpx.AsyncClient(timeout=options.timeout_s) as client:
-                    resp = await client.post(
-                        f'{self._base_url}/chat/completions',
-                        headers=self._headers(),
-                        json=body,
-                    )
+                with errors_without(key):
+                    async with httpx.AsyncClient(timeout=options.timeout_s) as client:
+                        resp = await client.post(
+                            f'{self._base_url}/chat/completions',
+                            headers=self._headers(),
+                            json=body,
+                        )
             except httpx.TimeoutException as e:
                 duration = time.monotonic() - start
                 tx.append_line(f'# Timeout after {duration:.1f}s: {e!r}\n')
@@ -175,7 +181,10 @@ class OpenRouterHttpAdapter:
             tx.append_line(resp.text)
             tx.finalize(exit_code=0 if resp.is_success else resp.status_code)
 
-        result = self._parse_response(resp, options, duration)
+        # The transcript keeps the answer as it came; everything read from it is
+        # recorded, logged or sent on.
+        answer = httpx.Response(resp.status_code, text=without(key, resp.text))
+        result = self._parse_response(answer, options, duration)
         if result.success and result.citations:
             result = dataclasses.replace(
                 result, citations=await _resolve_grounding_redirects(result.citations)
@@ -310,6 +319,27 @@ class OpenRouterHttpAdapter:
             usage=data.get('usage'),
             citations=url_citations(msg) if isinstance(msg, dict) else (),
         )
+
+
+def _key_check_refusal(status: int) -> str:
+    """What a status other than success means for the run, without the answer's body."""
+    if status == httpx.codes.UNAUTHORIZED:
+        return 'OpenRouter rejected the API key (401 Unauthorized).'
+    if status == httpx.codes.PAYMENT_REQUIRED:
+        why = (
+            'the account, or this key, has no credit left. Add credit or raise the key limit at '
+            'https://openrouter.ai/settings'
+        )
+    elif status == httpx.codes.TOO_MANY_REQUESTS:
+        why = "the key is over OpenRouter's rate limit. Wait a few minutes and call again"
+    elif status >= httpx.codes.INTERNAL_SERVER_ERROR:
+        why = 'OpenRouter, or a proxy before it, is failing. Call again later'
+    else:
+        why = 'this is not an answer OpenRouter gives to a key check. Check OPENROUTER_BASE_URL'
+    return (
+        f'the check of the OpenRouter key was answered with {status}: {why}. '
+        f'This call bought nothing.'
+    )
 
 
 async def _resolve_grounding_redirects(citations: tuple[Citation, ...]) -> tuple[Citation, ...]:

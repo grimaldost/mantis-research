@@ -19,6 +19,7 @@ import structlog
 from pydantic import ValidationError
 
 from mantis_research.core import prompts as default_prompts
+from mantis_research.core.errors import ForeignText, told
 from mantis_research.core.model_policy import resolve_claude_model
 from mantis_research.core.paths import RunDirs, topic_stem
 from mantis_research.core.retrieval_overlap import extract_urls, pairwise_jaccard, render_overlap
@@ -460,11 +461,12 @@ class SynthesisStage:
                 failure = f'sidecar contract violated: {exc}'
             if failure is None:
                 state.sidecar_status = SidecarOutcome.OK
-                state.sidecar_error = None
+                state.sidecar_error = state.sidecar_error_told = None
             else:
                 log.error('sidecar not produced', topic_id=topic.id, error=failure)
                 state.sidecar_status = SidecarOutcome.FAILED
-                state.sidecar_error = failure
+                state.sidecar_error = str(failure)
+                state.sidecar_error_told = told(failure)
             state.sidecar_bytes = sidecar_path.stat().st_size if sidecar_path.exists() else None
 
         if not journal_enabled:
@@ -614,7 +616,10 @@ class SynthesisStage:
             last_error = err
             log.info('sidecar invalid, re-asking', topic_id=topic.id, attempt=attempt + 1)
         log.warning('sidecar failed after retries', topic_id=topic.id, error=last_error)
-        return f'sidecar not valid after {_SIDECAR_MAX_ATTEMPTS} attempts: {last_error}'
+        gave_up = f'sidecar not valid after {_SIDECAR_MAX_ATTEMPTS} attempts: '
+        if isinstance(last_error, ForeignText):
+            return last_error.after(gave_up)
+        return f'{gave_up}{last_error}'
 
     @classmethod
     def _validate_and_merge(
@@ -644,7 +649,7 @@ class SynthesisStage:
         try:
             sc = ResearchSidecar.from_model_json(draft_path.read_text(encoding='utf-8'))
         except ValidationError as exc:
-            return str(exc)
+            return ForeignText(str(exc), 'the draft does not match the sidecar schema')
         merged = cls._fill_runner_fields(sc, topic, dirs, synthesis_path, briefs, state)
         # Gate the publish on the runner-authored zone (MANT-B06). This raises
         # rather than returning an error string, because the missing field is

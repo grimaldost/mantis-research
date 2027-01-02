@@ -194,7 +194,7 @@ class TestStatusReadsWhatIsOnDisk:
         status = await research_status(str(run_dir))
         assert status['ok'] is True
         assert status['sidecar']['status'] == 'failed'
-        assert 'schema drift' in status['sidecar']['error']
+        assert 'run.json' in status['sidecar']['error']
 
     async def test_a_record_predating_the_sidecar_block_reads_as_not_run(
         self, rooted: Path

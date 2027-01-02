@@ -76,8 +76,10 @@ records, not the tool-call results.
 
 A refusal the server foresaw arrives in its own words: an argument that is wrong
 or unknown, a seat that is not signed in, a missing key, a run that cannot be
-resumed, a run that ended without its sidecar. From 0.6.0 to 0.11.1 every one of
-them arrived as `Error executing tool research` and nothing else.
+resumed, a run that ended without its sidecar, a name that is not one folder's, a
+data folder that cannot be used, a key check that OpenRouter answered with 402 (no
+credit), 429 (rate limit) or 5xx. From 0.6.0 to 0.11.1 every refusal arrived as
+`Error executing tool research` and nothing else.
 
 Anything else arrives as `unexpected error (<type>)`, without the exception's
 text, which can quote a request header or a provider's answer. The text and the
@@ -85,6 +87,18 @@ traceback are in the server's log: its stderr, which Claude Code keeps in
 [the client's MCP logs](#environment-checks). A run that ended on an exception
 also has the exception in the `error` of its `run.json`. A refusal that says
 "what it printed is in the log" means the same log.
+
+The `error` of a stage or of the sidecar, in a result, a progress message or
+`research_status`, follows the same rule. What mantis wrote arrives as it is
+(`failed: HTTP 500`, `failed: claude exited 1`). The words of another exception, a
+provider, a process or a model's draft arrive as what happened, ending in "its
+text is in the run's run.json", where `error` holds them. So does every such error
+in a run recorded by 0.11.1 or earlier, whose record does not say whose words they
+are.
+
+The OpenRouter key is taken out of every error and answer before it is recorded or
+logged, and `[OPENROUTER_API_KEY]` stands in its place. The one exception is the
+transcript of a call, which keeps the body of the answer as it came.
 
 ## Collecting a run
 

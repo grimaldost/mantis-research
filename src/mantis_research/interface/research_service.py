@@ -343,7 +343,7 @@ def _manifest(
     results: dict[str, int],
     dry_run: bool,
     search_engines: Mapping[str, str | None] | None,
-    errors: Mapping[str, str] | None = None,
+    errors: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     dirs = RunDirs('batch', batch_name)
     reasons = errors or {}
@@ -389,8 +389,7 @@ def _manifest(
         # A stage that exited non-zero says why (MANT-03): the reason its
         # topic record gives. Absent for a stage that passed.
         'stages': {
-            stage: {'exit_code': rc, **({'error': reasons[stage]} if stage in reasons else {})}
-            for stage, rc in results.items()
+            stage: {'exit_code': rc, **reasons.get(stage, {})} for stage, rc in results.items()
         },
         'outputs': outputs,
         'cost': _read_cost(dirs, stem),
@@ -463,6 +462,9 @@ def read_run_record(run_dir: Path) -> dict[str, Any]:
 #: failed stage off 1 would break a contract this change has no business
 #: touching. 2 is already the invalid-argument code.
 MISSING_PRODUCT_EXIT_CODE = 3
+
+#: Ends what a caller is told of an error that is not in mantis's words.
+ELSEWHERE = f"its text is in the run's {RUN_RECORD_NAME}"
 
 
 def missing_product(manifest: Mapping[str, Any], *, quote_sidecar_error: bool = True) -> str | None:
@@ -557,6 +559,53 @@ def _mint_run_name(question: str) -> str:
     """
     ts = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
     return f'research-{_slugify(question)}-{ts}-{secrets.token_hex(2)}'
+
+
+#: The longest name, which is the longest :func:`_mint_run_name` makes: a data
+#: folder deep enough to be trouble for one is trouble for every run.
+_NAME_CHARS = 80
+#: The longest name of a folder on the file systems that count bytes.
+_NAME_BYTES = 255
+
+#: What Windows refuses in a name, which also covers every path separator.
+_NOT_IN_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+#: The devices Windows opens in place of a file, with any suffix.
+_DEVICE = re.compile(r'(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[1-9¹²³]) *(\.|$)', re.IGNORECASE)
+
+
+def _check_name(name: str) -> None:
+    """Refuse a run name that is not the name of one folder, on any system.
+
+    It names a folder under ``outputs``, ``state`` and ``transcripts``, so a
+    separator or ``..`` in it would put the run somewhere else, and a name
+    Windows changes or refuses would fail halfway or land in another run.
+    """
+    if found := _NOT_IN_A_NAME.search(name):
+        why = f'it has {found[0]!r}'
+    elif name.endswith((' ', '.')):
+        why = 'it ends in a space or a dot'
+    elif _DEVICE.match(name):
+        why = 'Windows keeps that name for a device'
+    elif len(name) > _NAME_CHARS or len(name.encode(errors='replace')) > _NAME_BYTES:
+        why = f'it is too long, and {_NAME_CHARS} characters is the most'
+    else:
+        return
+    shown = name if len(name) <= _NAME_CHARS else f'{name[:_NAME_CHARS]}...'
+    msg = f'the name {shown!r} cannot be the name of one folder: {why}. Choose another name'
+    raise InvalidRequestError(msg)
+
+
+def _require_data_root() -> None:
+    """Make the data folder, or refuse the run, before anything is bought for it."""
+    root = paths.data_root()
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        msg = (
+            f'the data folder {root} cannot be used ({type(exc).__name__}): it is a file, or it '
+            f'cannot be made there. Set MANTIS_HOME to a folder that can be written'
+        )
+        raise RefusedError(msg) from exc
 
 
 def _journal_request(
@@ -775,8 +824,7 @@ class _StageRecorder:
             entry.update(
                 state='done', exit_code=event.data.get('exit_code'), finished_at=_now_iso()
             )
-            if event.data.get('error'):
-                entry['error'] = event.data['error']
+            entry.update({key: event.data[key] for key in ('error', 'told') if key in event.data})
             return True
         entry = self._stages.get(self._current) if self._current is not None else None
         if entry is None or entry['state'] == 'done':
@@ -819,8 +867,9 @@ class _StageRecorder:
 
 
 #: The fields a stage entry keeps in the terminal record beside its exit code:
-#: its timings, and the reason it failed when it did.
-_STAGE_TIMINGS = ('started_at', 'seat_acquired_at', 'finished_at', 'error')
+#: its timings, and the reason it failed when it did, in full and as a caller is
+#: told it.
+_STAGE_TIMINGS = ('started_at', 'seat_acquired_at', 'finished_at', 'error', 'told')
 
 #: How many recent seat turns the expected-start estimate takes its median over.
 SEAT_SAMPLE_RUNS = 20
@@ -1219,30 +1268,62 @@ def _read_sidecar_outcome(dirs: RunDirs, stages: Sequence[str], *, dry_run: bool
         return absent
     if state.sidecar_status is None:
         return absent
-    return {'status': state.sidecar_status.value, 'error': state.sidecar_error}
+    return {
+        'status': state.sidecar_status.value,
+        'error': state.sidecar_error,
+        **(
+            {}
+            if state.sidecar_error is None
+            else _told(state.sidecar_error, state.sidecar_error_told)
+        ),
+    }
 
 
-def _stage_reason(dirs: RunDirs, stage: str) -> str | None:
+def _told(error: str, told: object) -> dict[str, str]:
+    """What the caller is told beside ``error``, as the record's ``told``.
+
+    Nothing when the state says nothing: an earlier release wrote it.
+    """
+    if not isinstance(told, str):
+        return {}
+    return {'told': told if told == error else f'{told}; {ELSEWHERE}'}
+
+
+def told_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """A ``stages`` entry or a ``sidecar`` block of a record, as a caller is sent it.
+
+    ``error`` in the record can be in anyone's words; ``told`` is in mantis's. A
+    record without ``told``, from an earlier release, does not say whose words
+    they are, so none is passed on.
+    """
+    sent = {key: value for key, value in entry.items() if key != 'told'}
+    if sent.get('error'):
+        sent['error'] = entry.get('told') or f'an earlier release recorded an error; {ELSEWHERE}'
+    return sent
+
+
+def _stage_reason(dirs: RunDirs, stage: str) -> dict[str, str]:
     """Why a stage exited non-zero, read off its topic record (MANT-03).
 
     The run record used to say only the exit code, so a failed run had to be
     diagnosed from directory timestamps. The orchestrator writes every failure,
     block and give-up into the topic's ``last_error``; this reads it back as
-    ``<status>: <reason>``. ``None`` when no record or no reason can be read.
+    ``error``, ``<status>: <reason>``, with what a caller is ``told`` of it.
+    Empty when no record or no reason can be read.
     """
     path = dirs.state(stage) / '1.json'
     try:
         record = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return None
-    if not isinstance(record, dict):
-        return None
-    reason = record.get('last_error')
-    if not reason:
-        return None
-    status = record.get('status')
-    text = f'{status}: {reason}' if status else str(reason)
-    return text[:_ERROR_CHARS]
+        return {}
+    if not isinstance(record, dict) or not record.get('last_error'):
+        return {}
+    status = f'{record["status"]}: ' if record.get('status') else ''
+    reason, told = str(record['last_error']), record.get('last_error_told')
+    return {
+        'error': f'{status}{reason}'[:_ERROR_CHARS],
+        **{key: f'{status}{text}'[:_ERROR_CHARS] for key, text in _told(reason, told).items()},
+    }
 
 
 def _read_cost(dirs: RunDirs, stem: str) -> dict[str, Any]:
@@ -1311,6 +1392,10 @@ def run_research(
     # configured it prints to stdout, which carries the CLI manifest and the MCP
     # JSON-RPC stream.
     configure_logging(level=log_level)
+    _require_data_root()
+    # A resume names a run that is there, whatever the rule was when it was made.
+    if batch_name and _resume_history is None:
+        _check_name(batch_name)
     if assurance not in _TIER_STAGES:
         _journal_request(question, assurance, outcome='rejected', detail='invalid assurance')
         msg = f'invalid assurance {assurance!r}; choose {"|".join(_TIER_STAGES)}'
@@ -1402,7 +1487,7 @@ def run_research(
     )
 
     results: dict[str, int] = {}
-    errors: dict[str, str] = {}
+    errors: dict[str, dict[str, str]] = {}
     # Whatever ends this function other than a `return` — a stage that raises, a
     # manifest that cannot be built, an interrupt — must leave the record
     # terminal. Left at `dispatching`, a dead worker inside a live server reads
@@ -1423,22 +1508,22 @@ def run_research(
                 stage, cfg, dry_run=dry_run, log_level=log_level, on_event=recorder
             )
             results[stage] = rc
-            reason = _stage_reason(dirs, stage) if rc != 0 else None
-            if reason is not None:
+            reason = _stage_reason(dirs, stage) if rc != 0 else {}
+            if reason:
                 errors[stage] = reason
             emit(
                 recorder,
                 RunEvent(
                     kind='stage_done',
                     message=f'{stage} finished (exit {rc})'
-                    + (f': {reason}' if reason is not None else ''),
+                    + (f': {told_entry(reason)["error"]}' if reason else ''),
                     step=index,
                     total=len(stages),
                     data={
                         'stage': stage,
                         'exit_code': rc,
                         'batch_name': name,
-                        **({'error': reason} if reason is not None else {}),
+                        **reason,
                     },
                 ),
             )

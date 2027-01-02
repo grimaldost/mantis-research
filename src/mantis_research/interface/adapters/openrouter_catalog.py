@@ -23,7 +23,7 @@ import httpx
 import structlog
 
 from mantis_research.core.settings import settings
-from mantis_research.interface.adapters.openrouter_key import openrouter_key
+from mantis_research.interface.adapters.openrouter_key import errors_without, openrouter_key
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -77,10 +77,11 @@ class OpenRouterCatalog:
     def _fetch(self) -> list[dict[str, Any]] | None:
         url = f'{self._base_url}/models'
         headers = {'Accept': 'application/json'}
-        if key := openrouter_key(self._explicit_key):
+        key = openrouter_key(self._explicit_key)
+        if key:
             headers['Authorization'] = f'Bearer {key}'
         try:
-            with httpx.Client(timeout=self._timeout_s) as client:
+            with errors_without(key), httpx.Client(timeout=self._timeout_s) as client:
                 resp = client.get(url, headers=headers)
         except httpx.HTTPError as exc:
             # DNS failure, connection refused, timeout, etc. — offline path.

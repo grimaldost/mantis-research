@@ -184,7 +184,9 @@ The tool is served to agents as a **local stdio MCP server** exposing a
 - **What a failed call says:** the client gets the text of a `RefusedError`
   (`core/errors.py`) and only the type of any other exception. So raise one for a
   refusal the caller should read, in our own words: never quote another
-  exception, a process's output or a provider's answer in it; log those.
+  exception, a process's output or a provider's answer in it; log those. In the
+  `error` of a stage's result, wrap such text in `ForeignText`, with what to say
+  in its place: `run.json` keeps the text, and the client gets what you say.
   An argument a tool does not take is refused by name (`_StrictServer`).
 - **Local-first:** the synthesis-family stages drive the local `claude` CLI, so
   the server must run co-located with an authenticated Claude Code seat; a

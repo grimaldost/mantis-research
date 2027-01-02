@@ -108,6 +108,22 @@ class TestContainmentUnderTheDataRoot:
         run_dir.mkdir(parents=True)
         assert resolve_resume_dir(run_dir) == run_dir.resolve()
 
+    def test_a_run_named_before_names_had_a_rule_still_resumes(self, home: Path) -> None:
+        # Longer than a new run may be called, and with a space first.
+        name = ' ' + 'n' * 81
+        run_dir = home / 'outputs' / name
+        run_dir.mkdir(parents=True)
+        record = {
+            'question': 'q',
+            'batch_name': name,
+            'assurance': 'research',
+            'substrates': ['openai'],
+            'status': 'validated',
+            'dry_run': True,
+        }
+        (run_dir / 'run.json').write_text(json.dumps(record), encoding='utf-8')
+        assert resume_research(run_dir)['batch_name'] == name
+
     def test_the_data_roots_outputs_dir_itself_is_refused(self, home: Path) -> None:
         (home / 'outputs').mkdir(parents=True)
         with pytest.raises(ValueError, match='not inside the outputs root'):

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from mantis_research.core.errors import ForeignText, RefusedError, unexpected
 from mantis_research.core.progress import RunEvent, emit, progress_payload
 from mantis_research.core.retry import RetryPolicy, resolve_failure_kind
 from mantis_research.core.stage import AttemptResult, RunContext, Stage
@@ -214,7 +215,12 @@ class Orchestrator:
                 # every crash GENERIC — including the deterministic stream-limit
                 # overrun, which then bought two more attempts it could not use.
                 text = f'{type(e).__name__}: {e}'
-                result = AttemptResult.fail(error=f'unexpected: {e}', error_output=text)
+                error = (
+                    str(e)
+                    if isinstance(e, RefusedError)
+                    else ForeignText(f'unexpected: {e}', unexpected(type(e).__name__))
+                )
+                result = AttemptResult.fail(error=error, error_output=text)
                 bound.exception('attempt raised unexpectedly', attempt=attempt)
 
             if result.success:

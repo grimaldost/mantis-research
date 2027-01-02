@@ -8,6 +8,8 @@ register the ``research`` tool. In-process Python — never a blocked ``.exe`` s
 from __future__ import annotations
 
 import argparse
+import importlib
+import sys
 
 from mantis_research.core import paths
 from mantis_research.core.logging import configure_logging
@@ -34,6 +36,12 @@ def main() -> None:
     )
     if parser.parse_args().plugin:
         paths.open_as_plugin()
+        # Python writes a module's bytecode beside it when it is first imported, and
+        # the plugin's folder may be watched. So the stages, which the first research
+        # would import, are imported now; and from here on nothing is written, since
+        # the libraries in the folder's `.venv` import some modules late too.
+        importlib.import_module('mantis_research.interface.cli.dispatch')
+        sys.dont_write_bytecode = True
     configure_logging()
     build_server().run(transport='stdio')
 

@@ -222,7 +222,9 @@ MCP tool returns.
   ([ADR-0009](adr/0009-agent-serving-via-mcp-plugin.md)). The MCP tool schema
   and result shape are a public contract and evolve additively, like the
   on-disk schemas. A call that fails carries the text of a `RefusedError`
-  (`core/errors.py`) or only the type of any other exception.
+  (`core/errors.py`) or only the type of any other exception. A stage's error
+  that is not in mantis's words is marked where it is caught (`ForeignText`), and
+  the caller is told what happened instead.
 - **Claude Code plugin** — `.claude-plugin/plugin.json` bundles the server;
   the repo doubles as its own plugin marketplace
   (`.claude-plugin/marketplace.json`).

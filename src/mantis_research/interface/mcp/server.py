@@ -56,7 +56,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mantis_research.core import paths
-from mantis_research.core.errors import RefusedError
+from mantis_research.core.errors import RefusedError, unexpected
 from mantis_research.core.sidecar import ResearchSidecar, project_for_agent
 from mantis_research.interface.research_service import (
     RUN_RECORD_NAME,
@@ -67,12 +67,13 @@ from mantis_research.interface.research_service import (
     run_research,
     seat_report,
     seat_report_if_queued,
+    told_entry,
     uses_local_seat,
 )
 from mantis_research.interface.seat import process_is_alive
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import Awaitable, Callable, Iterable, Mapping
 
     from mcp_types import CallToolResult, InputRequiredResult, Tool
 
@@ -161,7 +162,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
         'question': manifest['question'],
         'assurance': manifest['assurance'],
         'cost': manifest['cost'],
-        'stages': manifest['stages'],
+        'stages': _told_stages(manifest['stages']),
         'outputs': manifest['outputs'],
         # Where the run lives and what it is called, so a caller that wants to
         # poll or resume has them from the result in hand (T9c). Both are on
@@ -170,7 +171,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
         'batch_name': manifest.get('batch_name'),
         # The run's second outcome (ADR-0011). Absent on run records written
         # before the field, which a resume still reads: unknown, not fine.
-        'sidecar': manifest.get('sidecar') or _UNKNOWN_SIDECAR,
+        'sidecar': told_entry(manifest.get('sidecar') or _UNKNOWN_SIDECAR),
         # Which web-search index each brief read, and how much the briefs' cited
         # pages overlap (ADR-0012). Briefs that cite the same pages are one source
         # read twice. Absent on a manifest built before either field.
@@ -474,6 +475,10 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     deliver one and wrong for a caller asking how a run went. Polling must
     answer the question, not hand back an exception to interpret.
 
+    The paths are those of ``run_dir``, where the record was found. They differ
+    from the ones in the record when the run was moved, which the refusals say how
+    to do.
+
     A run that has not finished also reports the ``artifacts`` already on disk
     under ``run_dir``, so a lagging record cannot hide them, and a run queued
     for the local seat reports the queue as ``seat`` (T1f).
@@ -487,10 +492,13 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         # `failed` — a run that ended on an exception — is a finished run that
         # did not succeed, not a fifth state: the vocabulary stays closed.
         state = 'finished'
+    recorded_dir = record.get('outputs_dir')
+    here = recorded_dir is not None and Path(recorded_dir).resolve() == run_dir.resolve()
+    outputs_dir = recorded_dir if here else str(run_dir.absolute())
     projection: dict[str, Any] = {
         'state': state,
         'batch_name': record.get('batch_name'),
-        'outputs_dir': record.get('outputs_dir'),
+        'outputs_dir': outputs_dir,
         'question': record.get('question'),
         'question_slug': record.get('question_slug'),
         'started_at': record.get('started_at'),
@@ -500,11 +508,11 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         'dry_run': record.get('dry_run') is True,
         # Mid-run each entry carries `state`, and `exit_code` stays null until
         # the stage is done; a finished record carries `exit_code` alone.
-        'stages': record.get('stages') or {},
+        'stages': _told_stages(record.get('stages') or {}),
         'current_stage': record.get('current_stage'),
-        'sidecar': record.get('sidecar') or _UNKNOWN_SIDECAR,
+        'sidecar': told_entry(record.get('sidecar') or _UNKNOWN_SIDECAR),
         'cost': record.get('cost') or {},
-        'outputs': record.get('outputs') or {},
+        'outputs': _moved(record.get('outputs') or {}, recorded_dir, outputs_dir),
     }
     if status == 'dispatching':
         projection['artifacts'] = _artifacts_on_disk(run_dir)
@@ -517,6 +525,22 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     return projection
 
 
+def _told_stages(stages: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {stage: told_entry(entry) for stage, entry in stages.items()}
+
+
+def _moved(value: Any, old: str | None, new: str | None) -> Any:
+    """An ``outputs`` block with each path under ``old`` put under ``new``."""
+    if old == new or old is None or new is None:
+        return value
+    if isinstance(value, dict):
+        return {key: _moved(inner, old, new) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_moved(inner, old, new) for inner in value]
+    path = Path(str(value))
+    return str(new / path.relative_to(old)) if path.is_relative_to(old) else value
+
+
 def _told_error(recorded: str, run_dir: Path) -> str:
     """What a poller is told of the exception that ended a run.
 
@@ -527,8 +551,8 @@ def _told_error(recorded: str, run_dir: Path) -> str:
     if named and named[1] == RefusedError.__name__:
         return recorded
     # Some exceptions' repr is their message (pydantic's is), and names no type.
-    kind = f' ({named[1]})' if named else ''
-    return f'unexpected error{kind}; the details are in {run_dir / RUN_RECORD_NAME}'
+    what = unexpected(named[1]) if named else 'unexpected error'
+    return f'{what}; the details are in {run_dir / RUN_RECORD_NAME}'
 
 
 async def research_status(
@@ -1027,7 +1051,7 @@ def _with_reasons(
             raise ToolError(str(exc)) from exc
         except Exception as exc:
             log.exception('tool call failed')
-            msg = f"unexpected error ({type(exc).__name__}); the details are in the server's log"
+            msg = f"{unexpected(type(exc).__name__)}; the details are in the server's log"
             raise ToolError(msg) from exc
 
     return call

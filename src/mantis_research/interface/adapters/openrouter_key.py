@@ -1,14 +1,25 @@
-"""The OpenRouter key, checked before it goes into a header.
+"""The OpenRouter key: checked before it is sent, and kept out of what comes back.
 
-An HTTP client that meets a character no header can carry quotes the whole
-``Authorization`` value in its error, and errors are logged and recorded. So both
-callers of OpenRouter take the key from here.
+Errors are logged and recorded, and one can quote the key in two ways. The HTTP
+client quotes the whole ``Authorization`` value when a character in it cannot go
+in a header; and a provider, or a proxy before it, can send back what it was
+sent. So both callers of OpenRouter take the key from here, make their calls
+inside :func:`errors_without`; and what is read from a brief goes through :func:`without`.
 """
 
 from __future__ import annotations
 
+import contextlib
+from typing import TYPE_CHECKING
+
 from mantis_research.core.errors import RefusedError
 from mantis_research.core.settings import settings
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+#: What stands where the key was.
+_MARK = '[OPENROUTER_API_KEY]'
 
 
 def openrouter_key(explicit: str | None = None) -> str | None:
@@ -27,3 +38,35 @@ def openrouter_key(explicit: str | None = None) -> str | None:
         )
         raise RefusedError(msg)
     return key or None
+
+
+def without(key: str | None, text: str) -> str:
+    """``text`` with every copy of the key taken out."""
+    return text.replace(key, _MARK) if key else text
+
+
+@contextlib.contextmanager
+def errors_without(key: str | None) -> Generator[None]:
+    """Take the key out of any error raised inside, and of those it came from.
+
+    The errors are changed rather than replaced, so their type and their
+    traceback say what they said.
+    """
+    try:
+        yield
+    except Exception as exc:
+        chain: list[BaseException] = [exc]
+        for error in chain:
+            if key:
+                error.args = tuple(_clean(key, arg) for arg in error.args)
+            behind = (error.__cause__, error.__context__)
+            chain += [e for e in behind if e is not None and not any(e is c for c in chain)]
+        raise
+
+
+def _clean(key: str, value: object) -> object:
+    if isinstance(value, str):
+        return without(key, value)
+    if isinstance(value, bytes):
+        return value.replace(key.encode(), _MARK.encode())
+    return value

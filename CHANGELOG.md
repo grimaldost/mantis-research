@@ -27,6 +27,15 @@ releases (starting with 0.1.0).
   a run's `outputs/`, `state/` and `transcripts/` folders under `~/.mantis`. The refusal of a
   resume gives both ways for any plugin folder, and an empty `research_status` says where it
   looked. Used from the same clone, the plugin and the command line now have a `claude` lock each.
+- **No call of the plugin writes in the plugin's folder.** The first research wrote the bytecode of
+  the modules it was the first to import. With `--plugin` the stages are imported when the server
+  opens, and no bytecode is written after that. The first opening still writes the `.venv` and
+  bytecode; `docs/running-batches.md` says how to prepare the folder so that it does not.
+- **A run's `name` must be the name of one folder.** `name` and `--batch-name` are refused before
+  anything is bought when they hold a separator or another character Windows does not take, or are
+  `.`, `..`, a device name, longer than 80 characters, or end in a space or a dot. Before, `../x`
+  put the run outside `outputs/`, and `x/../y` put it in another run. **For callers:** choose
+  another name; runs already there resume under any name.
 - **The MCP server refuses a command-line argument it does not know**, on stderr and before it
   serves. It ignored them.
 - **Both MCP tools refuse an argument they do not take.** The server dropped it and ran: a dry run
@@ -48,17 +57,32 @@ releases (starting with 0.1.0).
 - **The reason of a refusal did not reach the MCP client.** Since 0.6.0 every refusal arrived as
   `Error executing tool research`: how to resume without buying the briefs again, a seat that is
   not signed in, a missing key, a wrong argument. Each now arrives in its own words, from both
-  tools. Any other error arrives as `unexpected error (<type>)`, and its text stays in the server's
-  log, since it can quote a request header or a provider's answer. **For callers:** the `error` of
-  a run that ended on an exception follows the same rule in `research_status`, and the text is in
-  the run's `run.json`; what `claude` or `opencode` printed when it failed the check before a run
-  is in the log and no longer in the refusal.
-- **A badly pasted `OPENROUTER_API_KEY` could end in the run's record and the log.** A line break or
-  a curly quote in it made the HTTP client quote the whole header in its error. Spaces and line
-  breaks around the key are now dropped, and a key with any other character that no key has is
-  refused before a request is built, without quoting it.
+  tools. So do two that had no words: a key check answered with 402, 429 or 5xx, and a
+  `MANTIS_HOME` that cannot be used. Any other error arrives as `unexpected error (<type>)`, and its
+  text stays in the server's log, since it can quote a request header or a provider's answer.
+  **For callers:** what `claude` or `opencode` printed when it failed the check before a run is in
+  the log and no longer in the refusal.
+- **The client was sent other people's words in a run's `error`.** The `error` of a run, a stage or
+  the sidecar, in a result, in progress and in `research_status`, is now mantis's own text. For the
+  words of an exception, a provider, a process or a model's draft, it says what happened and that
+  the text is in the run's `run.json`. **For callers:** read `error` there when you need it. The
+  record also gains `told`, the text that is sent. Of a run recorded by an earlier release, no such
+  text is sent.
+- **`OPENROUTER_API_KEY` could end in the run's record and the log.** A line break or a curly quote
+  pasted with it made the HTTP client quote the whole header in its error, and a provider or a proxy
+  could send the key back in an answer. Spaces and line breaks around the key are now dropped, a key
+  with any other character that no key has is refused before a request is built, and the key is
+  taken out of every error and answer before they are recorded or logged. The transcript of a call
+  still keeps the body of the answer as it came. **If you have seen `Illegal header value` in an
+  error**, the key was written out with it: look for those words in `outputs/`, `state/` and
+  `transcripts/` under the data root and in the server's log, delete what holds them, and replace
+  the key.
+- **A run moved to another data folder was reported where it used to be.** `research_status` gave
+  the paths in the record, so a `resume` with its `outputs_dir` was refused. It now gives the folder
+  the record was found in.
 - **The server's log left out tracebacks.** Written to a pipe, as a plugin's always is, a logged
-  exception read `"exc_info": true` and nothing more.
+  exception read `"exc_info": true` and nothing more. On a terminal a traceback showed the local
+  variables, request headers among them; it no longer does.
 - **A resume dropped `primary` and `journal`.** The synthesis anchored on the first substrate and a
   requested journal was not written. The run record now keeps both. A record written by an earlier
   release takes their defaults.

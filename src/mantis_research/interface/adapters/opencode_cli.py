@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, Any, Final
 import structlog
 
 from mantis_research.core.cli_stream import OutputCadence
-from mantis_research.core.errors import RefusedError
+from mantis_research.core.errors import ForeignText, RefusedError
 from mantis_research.core.opencode_stream import parse_opencode_stream
 from mantis_research.core.paths import child_workdir
 from mantis_research.core.retry import FailureKind
@@ -293,7 +293,7 @@ class OpencodeCliAdapter:
                 f'— killed by the watchdog'
             )
         elif summary.error_message:
-            error = summary.error_message
+            error = ForeignText(summary.error_message, 'opencode reported an error')
         elif stream.exit_code != 0:
             error = f'opencode exited {stream.exit_code}'
         elif not success:

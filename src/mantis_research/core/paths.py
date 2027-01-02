@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.settings import settings
 
 
@@ -94,7 +95,11 @@ def _resolve_data_root(
     existing trees stay where they are.
     """
     if override:
-        return Path(override).expanduser()
+        try:
+            return Path(override).expanduser()
+        except RuntimeError as exc:
+            msg = f'MANTIS_HOME is {override}, and that home folder is not known here'
+            raise RefusedError(msg) from exc
     if as_plugin or in_plugin_cache(package_file):
         return home / _USER_DATA_DIR
     return project_root

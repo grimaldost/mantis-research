@@ -12,6 +12,7 @@ These go through a client, like the tests of the refusals that do arrive
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -108,6 +109,21 @@ async def test_a_provider_failure_does_not_carry_the_request_header(
     assert 'Illegal header value' in (run_dir / 'run.json').read_text(encoding='utf-8')
 
 
+@pytest.mark.parametrize('status', [302, 404])
+async def test_an_answer_no_key_check_gives_points_at_the_address(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    async def send(_client: httpx.AsyncClient, request: httpx.Request, **_: Any) -> httpx.Response:
+        return httpx.Response(status, text=_HEADER, request=request)
+
+    monkeypatch.setattr(settings, 'OPENROUTER_API_KEY', SecretStr(_KEY))
+    monkeypatch.setattr(httpx.AsyncClient, 'send', send)
+    said = await _refused(assurance='research')
+    assert str(status) in said
+    assert 'OPENROUTER_BASE_URL' in said
+    assert _KEY not in said
+
+
 async def test_a_refusal_raised_inside_a_stage_keeps_its_words(
     rooted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +176,18 @@ async def test_a_failed_sidecar_is_named_without_the_turns_text(
     assert 'the sidecar turn failed' in said
     assert 'run.json' in said
     assert _KEY not in said
+
+
+def test_the_words_of_a_status_line_are_not_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # httpx logs each answer as `HTTP/1.1 500 <reason>`, and a proxy writes the reason.
+    client_log = logging.getLogger('httpx')
+    monkeypatch.setattr(client_log, 'level', logging.NOTSET)
+    caplog.set_level(logging.INFO)
+    configure_logging(force_json=True)
+    client_log.info('HTTP Request: GET https://host "HTTP/1.1 500 %s"', _KEY)
+    assert _KEY not in caplog.text
 
 
 def test_the_log_a_plugin_writes_holds_the_traceback(capsys: pytest.CaptureFixture[str]) -> None:

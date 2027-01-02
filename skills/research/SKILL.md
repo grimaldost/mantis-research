@@ -63,6 +63,9 @@ by name and nothing runs):
   runs the whole pipeline. A dry run under the name of a run a real call
   started, or with `resume` on one, walks every stage as a dry run and leaves
   that run's records as they were.
+- `name` — optional; names the run's folder. It must be the name of one folder on
+  any system: no `/`, `\`, `:` or other character Windows refuses, no space or dot
+  at the end, not a device name such as `con`, and 80 characters at most.
 - `resume` — re-enter a run that was interrupted, instead of starting a new one.
   Pass its output directory (the `outputs_dir` of the run you lost, e.g.
   `outputs/research-my-question-20260811T101500Z`). Stages that already finished
@@ -267,6 +270,9 @@ already on disk, read from the run directory rather than the record, so a record
 that lags still shows them. Once `state` is `finished`, each `stages` entry
 carries its `exit_code` with `started_at`, `finished_at` and, for a stage that
 took the seat, `seat_acquired_at` (never recorded for the sidecar turn itself), plus `error` for a stage that exited non-zero; `ok` says how the run went.
+An `error` that ends in "its text is in the run's run.json" stands for the words of
+a provider, a process or a model: read `error` in that file if you need them. The
+paths are where the run is now, also when its folders were moved.
 
 **Finding a run you lost track of.** `research_status` with no argument lists the
 runs under `data_root`, newest first, as `runs`: each entry is described as a
