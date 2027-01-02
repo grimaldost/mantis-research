@@ -2,7 +2,7 @@
 
 Local-first: run co-located with an authenticated ``claude`` CLI so the
 synthesis-family stages consume the host's Claude subscription seat (ADR-0009).
-Start it with ``python -m mantis_research.interface.mcp``.
+Start it with ``python -P -m mantis_research.interface.mcp``.
 
 Pinned ``mcp`` SDK API — probed against the installed package (spec 0002 §2 / FM-2,
 FM-B):

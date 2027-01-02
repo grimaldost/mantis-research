@@ -125,7 +125,7 @@ claude --plugin-dir /path/to/mantis-research
 
 # …or run the stdio server directly — installed, or from a clone:
 mantis-mcp
-uv run python -m mantis_research.interface.mcp
+uv run python -P -m mantis_research.interface.mcp
 ```
 
 The agent calls the `research` tool (`question`, `assurance`, optional
