@@ -72,6 +72,20 @@ and counts as a success whatever the run does afterwards. A run that fails later
 `sidecar.status`), not as a tool error. To measure outcomes, read the run
 records, not the tool-call results.
 
+## What a failed call says
+
+A refusal the server foresaw arrives in its own words: an argument that is wrong,
+a seat that is not signed in, a missing key, a run that cannot be
+resumed, a run that ended without its sidecar. From 0.6.0 to 0.11.1 every one of
+them arrived as `Error executing tool research` and nothing else.
+
+Anything else arrives as `unexpected error (<type>)`, without the exception's
+text, which can quote a request header or a provider's answer. The text and the
+traceback are in the server's log: its stderr, which Claude Code keeps in
+[the client's MCP logs](#environment-checks). A run that ended on an exception
+also has the exception in the `error` of its `run.json`. A refusal that says
+"what it printed is in the log" means the same log.
+
 ## Collecting a run
 
 Collect when `research_status` reports `state: "finished"`, then call `research`

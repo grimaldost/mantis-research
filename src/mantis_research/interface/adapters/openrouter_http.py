@@ -28,7 +28,9 @@ import httpx
 import structlog
 
 from mantis_research.core.citations import Citation, is_grounding_redirect, url_citations
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.settings import settings
+from mantis_research.interface.adapters.openrouter_key import openrouter_key
 from mantis_research.interface.transcripts import TranscriptWriter
 
 if TYPE_CHECKING:
@@ -116,7 +118,7 @@ class OpenRouterHttpAdapter:
             )
             if resp.status_code == httpx.codes.UNAUTHORIZED:
                 msg = 'OpenRouter rejected the API key (401 Unauthorized).'
-                raise RuntimeError(msg)
+                raise RefusedError(msg)
             resp.raise_for_status()
 
     # ── per-call entry point ──────────────────────────────────────
@@ -189,17 +191,13 @@ class OpenRouterHttpAdapter:
         works before a key is set; the key is required only at an actual request
         (``preflight`` and a non-dry-run ``run``, both via ``_headers``).
         """
-        key = self._explicit_key or (
-            settings.OPENROUTER_API_KEY.get_secret_value()
-            if settings.OPENROUTER_API_KEY is not None
-            else None
-        )
+        key = openrouter_key(self._explicit_key)
         if not key:
             msg = (
                 'OPENROUTER_API_KEY not set. Add it to .env (see .env.template) or '
                 'export it in your shell before invoking the openrouter stage.'
             )
-            raise RuntimeError(msg)
+            raise RefusedError(msg)
         return key
 
     def _headers(self) -> dict[str, str]:

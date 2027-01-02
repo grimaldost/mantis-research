@@ -111,7 +111,7 @@ whether a run delivered an answer. A research-only tier and a dry run owe no
 sidecar and never see 3.
 
 A stage listed in `DISABLED_STAGES` also exits 1, but not cleanly: the guard in
-`interface/cli/dispatch.py` raises `RuntimeError`, so the pointer message
+`interface/cli/dispatch.py` raises `RefusedError`, so the pointer message
 arrives with a traceback rather than as a plain error.
 
 ## Watching a run

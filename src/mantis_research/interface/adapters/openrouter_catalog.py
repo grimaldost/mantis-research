@@ -10,7 +10,8 @@ Offline-safety is the whole point: this workspace is frequently offline. Every
 failure mode — no API key, DNS failure, timeout, non-200, malformed body —
 degrades to ``None`` (logged once at debug), and the caller then uses the
 pinned fallback ids in ``model_policy``. A missing catalog NEVER raises and
-never blocks a run.
+never blocks a run. A key that cannot be sent is refused, as it is for every
+other call.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import httpx
 import structlog
 
 from mantis_research.core.settings import settings
+from mantis_research.interface.adapters.openrouter_key import openrouter_key
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -51,12 +53,9 @@ class OpenRouterCatalog:
     ) -> None:
         self._base_url = (base_url or settings.OPENROUTER_BASE_URL).rstrip('/')
         # The /models endpoint is public, but send the key when we have one so
-        # the request is attributed and rate-limited under the account.
-        self._api_key = api_key or (
-            settings.OPENROUTER_API_KEY.get_secret_value()
-            if settings.OPENROUTER_API_KEY is not None
-            else None
-        )
+        # the request is attributed and rate-limited under the account. It is read
+        # at the fetch: a dry run builds this object too, and needs no key.
+        self._explicit_key = api_key
         self._timeout_s = timeout_s
         self._lock = threading.Lock()
         self._fetched = False
@@ -78,8 +77,8 @@ class OpenRouterCatalog:
     def _fetch(self) -> list[dict[str, Any]] | None:
         url = f'{self._base_url}/models'
         headers = {'Accept': 'application/json'}
-        if self._api_key:
-            headers['Authorization'] = f'Bearer {self._api_key}'
+        if key := openrouter_key(self._explicit_key):
+            headers['Authorization'] = f'Bearer {key}'
         try:
             with httpx.Client(timeout=self._timeout_s) as client:
                 resp = client.get(url, headers=headers)

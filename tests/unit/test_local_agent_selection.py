@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from mantis_research.core.cli_stream import ClaudeOutputFormat
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.settings import Settings
 from mantis_research.interface import research_service
 from mantis_research.interface.adapters import opencode_cli
@@ -242,7 +243,7 @@ class _Probe:
     def preflight(self) -> None:
         self.calls += 1
         if self.failure is not None:
-            raise RuntimeError(self.failure)
+            raise RefusedError(self.failure)
 
 
 class TestThePreconditionFollowsTheSelection:

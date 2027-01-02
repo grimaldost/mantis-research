@@ -40,7 +40,9 @@ a hang, and answers by giving up.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
+import re
 import threading
 import time
 from datetime import UTC, datetime
@@ -49,9 +51,11 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 import structlog
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mantis_research.core import paths
+from mantis_research.core.errors import RefusedError
 from mantis_research.core.sidecar import ResearchSidecar, project_for_agent
 from mantis_research.interface.research_service import (
     RUN_RECORD_NAME,
@@ -67,6 +71,8 @@ from mantis_research.interface.research_service import (
 from mantis_research.interface.seat import process_is_alive
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from mantis_research.core.progress import ProgressCallback, RunEvent
 
 _SERVER_NAME = 'mantis-research'
@@ -96,7 +102,7 @@ _LIST_LIMIT = 50
 log = structlog.get_logger(__name__)
 
 
-class IncompleteRunError(RuntimeError):
+class IncompleteRunError(RefusedError):
     """The run produced no epistemic sidecar, so it produced no answer.
 
     Raised instead of returning the partial result. The sidecar is the product
@@ -113,7 +119,8 @@ def _incomplete(
 
     ``blame`` comes from :func:`missing_product`, which is also what the CLI's
     exit code reads — so the reason an agent is given and the reason an operator
-    is given cannot drift apart.
+    is given cannot drift apart. An agent is told where a failed sidecar turn's
+    error is; an operator reads it quoted.
     """
     outputs_dir = manifest.get('outputs_dir') or manifest.get('batch_name', '')
     # The manifest lists a sidecar path only once the synthesis stage ran.
@@ -175,7 +182,7 @@ def _agent_result(manifest: dict[str, Any]) -> dict[str, Any]:
     # those are, and why, is decided once in `missing_product` — the CLI's exit
     # code reads the same call, so the two surfaces cannot disagree about what a
     # run delivered.
-    blame = missing_product(manifest)
+    blame = missing_product(manifest, quote_sidecar_error=False)
     if blame is not None:
         raise _incomplete(manifest, sidecar_path, blame)
     if sidecar_path is not None and sidecar_path.exists():
@@ -503,8 +510,22 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         if seat is not None:
             projection['seat'] = seat
     if record.get('error'):
-        projection['error'] = record['error']
+        projection['error'] = _told_error(str(record['error']), run_dir)
     return projection
+
+
+def _told_error(recorded: str, run_dir: Path) -> str:
+    """What a poller is told of the exception that ended a run.
+
+    The record keeps the exception's ``repr``. A refusal is in mantis's own words
+    and is passed on; of any other error, only the type is.
+    """
+    named = re.match(r'(\w+)\(', recorded)
+    if named and named[1] == RefusedError.__name__:
+        return recorded
+    # Some exceptions' repr is their message (pydantic's is), and names no type.
+    kind = f' ({named[1]})' if named else ''
+    return f'unexpected error{kind}; the details are in {run_dir / RUN_RECORD_NAME}'
 
 
 async def research_status(
@@ -746,7 +767,7 @@ def _detach(
             f'{_NAMING_TIMEOUT_S:.0f}s — it failed before dispatch. Re-run '
             'with detach=false to see the error.'
         )
-        raise RuntimeError(msg)
+        raise RefusedError(msg)
     handle: dict[str, Any] = {'state': 'running', **identity}
     if uses_local_seat(str(identity.get('assurance')), dry_run=bool(identity.get('dry_run'))):
         handle['seat'] = seat_report(str(identity.get('batch_name')))
@@ -970,9 +991,34 @@ async def research(
     )
 
 
+def _with_reasons(
+    tool: Callable[..., Awaitable[dict[str, Any]]],
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """Report a tool's failure to the client: a refusal by its text, the rest by type.
+
+    The SDK sends the client the text of a ``ToolError`` and of no other
+    exception. A refusal is written for the caller (:class:`RefusedError`). The
+    text of any other error is not ours to send: it can quote a request's headers
+    or a process's output, so it goes to the log with its traceback.
+    """
+
+    @functools.wraps(tool)
+    async def call(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return await tool(*args, **kwargs)
+        except RefusedError as exc:
+            raise ToolError(str(exc)) from exc
+        except Exception as exc:
+            log.exception('tool call failed')
+            msg = f"unexpected error ({type(exc).__name__}); the details are in the server's log"
+            raise ToolError(msg) from exc
+
+    return call
+
+
 def build_server() -> MCPServer:
     """Construct the MCP server with the ``research`` tool registered."""
     server = MCPServer(_SERVER_NAME)
-    server.tool()(research)
-    server.tool()(research_status)
+    server.tool()(_with_reasons(research))
+    server.tool()(_with_reasons(research_status))
     return server

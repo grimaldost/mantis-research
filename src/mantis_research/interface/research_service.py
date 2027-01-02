@@ -31,6 +31,7 @@ import structlog
 
 from mantis_research.core import paths
 from mantis_research.core.config import load_batch_config
+from mantis_research.core.errors import InvalidRequestError, RefusedError
 from mantis_research.core.logging import configure_logging
 from mantis_research.core.paths import RunDirs, topic_stem
 from mantis_research.core.progress import RunEvent, emit, seat_start_range
@@ -90,7 +91,7 @@ RESEARCH_STAGE_MINUTES = (5, 10)
 LOCAL_SEAT_TURN_MEDIAN_MINUTES = 7
 
 
-class LocalSeatUnavailableError(RuntimeError):
+class LocalSeatUnavailableError(RefusedError):
     """The run needs the local ``claude`` seat and that seat is not usable.
 
     Raised at dispatch, before any stage runs, so a caller is told the
@@ -144,7 +145,7 @@ def require_local_claude_seat(
     )
     try:
         probe.preflight()
-    except RuntimeError as exc:
+    except RefusedError as exc:
         msg = (
             f'this run needs the local claude CLI seat for {", ".join(needed)}, '
             f'and that seat is not usable: {exc}. '
@@ -167,7 +168,7 @@ def _require_local_agent(needed: Sequence[str], probe: SeatProbe | None) -> None
         probe = OpencodeCliAdapter()
     try:
         probe.preflight()
-    except RuntimeError as exc:
+    except RefusedError as exc:
         msg = (
             f'this run needs the local opencode CLI for {", ".join(needed)}, '
             f'and it is not usable: {exc}. '
@@ -446,12 +447,12 @@ def read_run_record(run_dir: Path) -> dict[str, Any]:
     path = run_dir / RUN_RECORD_NAME
     if not path.exists():
         msg = f'no run record at {path} — that directory is not a mantis run'
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     try:
         record: dict[str, Any] = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
-        msg = f'run record at {path} is unreadable: {exc}'
-        raise ValueError(msg) from exc
+        msg = f'run record at {path} is unreadable ({type(exc).__name__})'
+        raise InvalidRequestError(msg) from exc
     return record
 
 
@@ -464,7 +465,7 @@ def read_run_record(run_dir: Path) -> dict[str, Any]:
 MISSING_PRODUCT_EXIT_CODE = 3
 
 
-def missing_product(manifest: Mapping[str, Any]) -> str | None:
+def missing_product(manifest: Mapping[str, Any], *, quote_sidecar_error: bool = True) -> str | None:
     """Why this run owes an epistemic sidecar it does not have, or None.
 
     The one place that judgement is made. The sidecar is the product (ADR-0003),
@@ -481,6 +482,10 @@ def missing_product(manifest: Mapping[str, Any]) -> str | None:
     A run that never owed a sidecar is not missing one — a research-only tier
     (MANT-B60) or a dry run legitimately has none, and refusing those would
     refuse the one tier that runs without a local seat.
+
+    ``quote_sidecar_error=False`` says where the sidecar turn's error is instead
+    of quoting it. That text comes from a model's draft or a process, so it stays
+    out of a refusal that leaves the process (:mod:`mantis_research.core.errors`).
     """
     if manifest.get('dry_run', False):
         return None
@@ -501,7 +506,10 @@ def missing_product(manifest: Mapping[str, Any]) -> str | None:
         # Since ADR-0011 a stage can exit 0 with its sidecar recorded as failed,
         # and that reason is more use than the exit codes it no longer shows up
         # in.
-        return f'every stage exited 0 and the sidecar turn failed: {reason}'
+        said = 'every stage exited 0 and the sidecar turn failed'
+        if quote_sidecar_error:
+            return f'{said}: {reason}'
+        return f'{said}; its error is under "sidecar" in the run\'s {RUN_RECORD_NAME}'
     return 'every stage exited 0, so the artifact was lost rather than refused'
 
 
@@ -530,7 +538,7 @@ def resolve_context_dirs(raw: Sequence[str] | None) -> list[str]:
         path = Path(entry).expanduser()
         if not path.is_dir():
             msg = f'context_dirs: {entry!r} is not an existing directory'
-            raise ValueError(msg)
+            raise InvalidRequestError(msg)
         absolute = str(path.resolve())
         if absolute not in resolved:
             resolved.append(absolute)
@@ -583,7 +591,7 @@ def _journal_request(
         return
 
 
-class RunNameCollisionError(RuntimeError):
+class RunNameCollisionError(RefusedError):
     """An explicit batch name already belongs to a different question.
 
     Two runs sharing one state tree is not a lost run, it is a misattributed
@@ -988,10 +996,10 @@ def resolve_resume_dir(candidate: Path) -> Path:
         msg = f'{candidate} is not inside the outputs root ({root}) — refusing to resume it'
         if paths.in_plugin_cache(resolved):
             msg += _plugin_cache_hint(resolved)
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     if not resolved.is_dir():
         msg = f'no run directory at {resolved}'
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     return resolved
 
 
@@ -1112,7 +1120,7 @@ def resume_research(
         batch_name = str(record['batch_name'])
     except KeyError as exc:
         msg = f'run record at {resolved} is missing {exc.args[0]!r}'
-        raise ValueError(msg) from exc
+        raise InvalidRequestError(msg) from exc
     # Collecting a dry run must not turn it into a paid one.
     dry_run = dry_run or record.get('dry_run') is True
 
@@ -1130,7 +1138,7 @@ def resume_research(
                 f'run {batch_name} is still owned by a live process (pid {owner}) — '
                 f'resuming it would run two owners over one state tree'
             )
-            raise ValueError(msg)
+            raise InvalidRequestError(msg)
         # Terminal record for the abandoned attempt, appended rather than
         # overwriting the state it was left in (MANT-B08's vocabulary).
         history.append(
@@ -1148,7 +1156,7 @@ def resume_research(
             f'no brief paths under "outputs". It is not resumed with the default set; '
             f'ask the question again, naming the substrates.'
         )
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     return run_research(
         question,
         assurance=str(record.get('assurance') or 'fast'),
@@ -1276,15 +1284,19 @@ def run_research(
     # call time breaks that cycle (it is only needed once we run a stage).
     from mantis_research.interface.cli.dispatch import dispatch_stage_config
 
+    # Before the first log call, which the seat check can make: until structlog is
+    # configured it prints to stdout, which carries the CLI manifest and the MCP
+    # JSON-RPC stream.
+    configure_logging(level=log_level)
     if assurance not in _TIER_STAGES:
         _journal_request(question, assurance, outcome='rejected', detail='invalid assurance')
         msg = f'invalid assurance {assurance!r}; choose {"|".join(_TIER_STAGES)}'
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     source = substrates if substrates is not None else list(_DEFAULT_SUBSTRATES)
     subs = [s.strip() for s in source if s.strip()]
     if not subs:
         msg = 'no substrates given'
-        raise ValueError(msg)
+        raise InvalidRequestError(msg)
     primary_ref = primary or f'openrouter:{subs[0]}'
     readable = resolve_context_dirs(context_dirs)
     stages = _TIER_STAGES[assurance]
@@ -1312,9 +1324,6 @@ def run_research(
     # What the payload says, except for a substrate that finished under an
     # engine the earlier record never kept: that one is reported as unknown.
     search_engines = {**_search_engines_of(cfg), **dict.fromkeys(unknown_engines)}
-    # Before the first log call: until structlog is configured it prints to
-    # stdout, which carries the CLI manifest and the MCP JSON-RPC stream.
-    configure_logging(level=log_level)
     _warn_shared_indexes(search_engines)
 
     # ── name the run, before anything is dispatched ────────────────

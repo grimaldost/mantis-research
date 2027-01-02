@@ -218,7 +218,7 @@ class SeatProbe(Protocol):
     """
 
     def preflight(self) -> None:
-        """Verify the local seat is usable. Raise ``RuntimeError`` if it is not."""
+        """Verify the local seat is usable. Raise ``RefusedError`` if it is not."""
         ...
 
 

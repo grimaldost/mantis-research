@@ -7,11 +7,13 @@ register the ``research`` tool. In-process Python — never a blocked ``.exe`` s
 
 from __future__ import annotations
 
+from mantis_research.core.logging import configure_logging
 from mantis_research.interface.mcp.server import build_server
 
 
 def main() -> None:
     """Run the MCP server over stdio."""
+    configure_logging()
     build_server().run(transport='stdio')
 
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from mantis_research.core.errors import RefusedError
 from mantis_research.interface.research_service import (
     _TIER_STAGES,
     LocalSeatUnavailableError,
@@ -190,7 +191,7 @@ class TestTheStageSequenceIsFirstClass:
         class Refusing:
             def preflight(self) -> None:
                 msg = 'no seat here'
-                raise RuntimeError(msg)
+                raise RefusedError(msg)
 
         with pytest.raises(LocalSeatUnavailableError):
             require_local_claude_seat(stages=_TIER_STAGES['fast'], probe=Refusing())

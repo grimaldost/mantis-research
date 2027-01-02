@@ -26,6 +26,20 @@ releases (starting with 0.1.0).
 
 ### Fixed
 
+- **The reason of a refusal did not reach the MCP client.** Since 0.6.0 every refusal arrived as
+  `Error executing tool research`: how to resume without buying the briefs again, a seat that is
+  not signed in, a missing key, a wrong argument. Each now arrives in its own words, from both
+  tools. Any other error arrives as `unexpected error (<type>)`, and its text stays in the server's
+  log, since it can quote a request header or a provider's answer. **For callers:** the `error` of
+  a run that ended on an exception follows the same rule in `research_status`, and the text is in
+  the run's `run.json`; what `claude` or `opencode` printed when it failed the check before a run
+  is in the log and no longer in the refusal.
+- **A badly pasted `OPENROUTER_API_KEY` could end in the run's record and the log.** A line break or
+  a curly quote in it made the HTTP client quote the whole header in its error. Spaces and line
+  breaks around the key are now dropped, and a key with any other character that no key has is
+  refused before a request is built, without quoting it.
+- **The server's log left out tracebacks.** Written to a pipe, as a plugin's always is, a logged
+  exception read `"exc_info": true` and nothing more.
 - **A resume dropped `primary` and `journal`.** The synthesis anchored on the first substrate and a
   requested journal was not written. The run record now keeps both. A record written by an earlier
   release takes their defaults.

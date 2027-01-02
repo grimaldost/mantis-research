@@ -218,13 +218,16 @@ class TestTheExitCodeSeparatesTheTwoOutcomes:
 
     def test_the_refusal_reason_is_the_one_the_judgement_gave(self, tmp_path: Path) -> None:
         # The MCP message and the CLI's verdict come from one call, so an agent's
-        # reason and an operator's reason cannot diverge either.
+        # reason and an operator's reason cannot diverge either. Only the operator
+        # is quoted the turn's own error; the agent is told which file holds it.
         manifest = _manifest(tmp_path, sidecar=_FAILED_SIDECAR)
         reason = missing_product(manifest)
         assert reason is not None
         assert 'schema drift' in reason
-        with pytest.raises(IncompleteRunError, match='schema drift'):
+        with pytest.raises(IncompleteRunError, match='the sidecar turn failed') as refused:
             _agent_result(manifest)
+        assert 'run.json' in str(refused.value)
+        assert 'schema drift' not in str(refused.value)
 
     def test_the_operator_is_told_why_not_only_by_a_number(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
