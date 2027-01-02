@@ -185,6 +185,7 @@ The tool is served to agents as a **local stdio MCP server** exposing a
   (`core/errors.py`) and only the type of any other exception. So raise one for a
   refusal the caller should read, in our own words: never quote another
   exception, a process's output or a provider's answer in it; log those.
+  An argument a tool does not take is refused by name (`_StrictServer`).
 - **Local-first:** the synthesis-family stages drive the local `claude` CLI, so
   the server must run co-located with an authenticated Claude Code seat; a
   seatless/remote deployment (`ANTHROPIC_API_KEY` synthesis) is deferred

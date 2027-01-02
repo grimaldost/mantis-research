@@ -29,6 +29,13 @@ releases (starting with 0.1.0).
   looked. Used from the same clone, the plugin and the command line now have a `claude` lock each.
 - **The MCP server refuses a command-line argument it does not know**, on stderr and before it
   serves. It ignored them.
+- **Both MCP tools refuse an argument they do not take.** The server dropped it and ran: a dry run
+  asked for as `dryrun` or `dry-run` bought the research, and a misspelt `substrates` ran the
+  default set. The call is now refused before anything runs, naming every unknown argument and the
+  one it resembles, without its value, and the input schemas say `additionalProperties: false`
+  (ADR-0009 amendment). **For callers:** a call that passed an extra argument unnoticed now gets a
+  refusal: remove the argument, or spell it as the refusal suggests. `mantis research` already
+  refused an unknown option.
 - **The lock takes the January updates.** httpx 0.29.0, pydantic 2.14.4 and typer 0.29.3 reach a
   running copy, since the MCP server runs on this lock; the ranges the package declares do not
   change. pre-commit 4.7.0 and ty 1.5.0 reach only the development tools.

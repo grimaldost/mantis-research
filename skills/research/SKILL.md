@@ -18,7 +18,8 @@ it](#when-not-to-use-it) below.
 
 ## The `research` tool
 
-Arguments:
+Arguments (one that is not in this list, such as a misspelt `dryrun`, is refused
+by name and nothing runs):
 
 - `question` (required) — the research question.
 - `assurance` — how far the pipeline runs. Each tier adds stages (deeper

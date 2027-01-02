@@ -40,6 +40,7 @@ a hang, and answers by giving up.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import functools
 import json
 import re
@@ -71,7 +72,9 @@ from mantis_research.interface.research_service import (
 from mantis_research.interface.seat import process_is_alive
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterable
+
+    from mcp_types import CallToolResult, InputRequiredResult, Tool
 
     from mantis_research.core.progress import ProgressCallback, RunEvent
 
@@ -1030,9 +1033,57 @@ def _with_reasons(
     return call
 
 
+class _StrictServer(MCPServer):
+    """An ``MCPServer`` that refuses an argument its tools do not take.
+
+    The SDK drops such an argument and calls the tool without it, so a misspelt
+    ``dry_run`` bought the research. Every call and every listing goes through
+    these two methods, which makes this the one place for all the tools. What a
+    tool takes is read from its schema, which leaves out what the SDK injects.
+    """
+
+    async def list_tools(self) -> list[Tool]:
+        """List the tools with schemas that say no other argument is taken."""
+        return [
+            tool.model_copy(
+                update={'input_schema': {**tool.input_schema, 'additionalProperties': False}}
+            )
+            for tool in await super().list_tools()
+        ]
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """Call a tool, or refuse the call over an argument the tool does not take."""
+        for tool in await self.list_tools():
+            if tool.name == name:
+                _refuse_unknown_arguments(name, arguments, tool.input_schema['properties'])
+        return await super().call_tool(name, arguments, context)
+
+
+def _refuse_unknown_arguments(tool: str, given: Iterable[str], known: Iterable[str]) -> None:
+    """Raise naming every argument in ``given`` that is not in ``known``.
+
+    The values are left out: one may be a key put in the wrong place.
+    """
+    names = list(known)
+    unknown = []
+    for argument in given:
+        if argument in names:
+            continue
+        close = difflib.get_close_matches(argument, names, n=1)
+        unknown.append(f'{argument!r} (did you mean {close[0]!r}?)' if close else repr(argument))
+    if unknown:
+        msg = (
+            f'{tool} does not take {", ".join(unknown)}. Nothing was run. '
+            f'It takes: {", ".join(names)}.'
+        )
+        raise ToolError(msg)
+
+
 def build_server() -> MCPServer:
     """Construct the MCP server with the ``research`` tool registered."""
-    server = MCPServer(_SERVER_NAME)
+    server = _StrictServer(_SERVER_NAME)
     server.tool()(_with_reasons(research))
     server.tool()(_with_reasons(research_status))
     return server

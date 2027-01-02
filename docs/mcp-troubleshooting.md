@@ -74,8 +74,8 @@ records, not the tool-call results.
 
 ## What a failed call says
 
-A refusal the server foresaw arrives in its own words: an argument that is wrong,
-a seat that is not signed in, a missing key, a run that cannot be
+A refusal the server foresaw arrives in its own words: an argument that is wrong
+or unknown, a seat that is not signed in, a missing key, a run that cannot be
 resumed, a run that ended without its sidecar. From 0.6.0 to 0.11.1 every one of
 them arrived as `Error executing tool research` and nothing else.
 

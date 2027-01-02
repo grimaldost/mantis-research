@@ -97,6 +97,19 @@ distribution layer over it.
   separate governed change (a [keel](https://github.com/grimaldost/keel) spec), where the tool schema, result shape,
   error mapping, and dry-run/timeout behavior are pinned and pre-mortemed.
 
+## Amendment (2027-01-02): an argument a tool does not take is refused
+
+The Consequences above say the tool's schema evolves additively. This amendment
+records a fourth deliberate exception.
+
+Before it, both tools dropped an argument they did not know and ran without it,
+which is what the SDK does. A dry run asked for as `dryrun` or `dry-run` was a
+real run, and bought the research. After it, such a call is refused before
+anything runs, naming every unknown argument and the one it resembles, without
+repeating its value; both input schemas say `additionalProperties: false`. That
+is not additive: a caller that passed an extra argument without knowing now gets
+a refusal. The command line already refused an unknown option.
+
 ## Amendment (2026-12-25): a pair of briefs that could not be compared is `null`
 
 The Consequences above say the tool's result shape evolves additively. This
