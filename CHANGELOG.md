@@ -17,6 +17,12 @@ releases (starting with 0.1.0).
 - **A resume of a record that names no model is refused.** With neither a `substrates` list nor
   brief paths in it, a resume ran the default set. It now raises, naming what is missing, before
   any provider is called.
+- **The lock takes the January updates.** httpx 0.29.0, pydantic 2.14.4 and typer 0.29.3 reach a
+  running copy, since the MCP server runs on this lock; the ranges the package declares do not
+  change. pre-commit 4.7.0 and ty 1.5.0 reach only the development tools.
+- **railform moves to the 0.5.0 release pin**, and the setup-uv pin to v10.4.2. The stubs in
+  `scripts/git-hooks/` carry the message of the new release: arm the clone from the main checkout,
+  once it has `.githooks/`.
 
 ### Fixed
 

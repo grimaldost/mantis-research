@@ -1,5 +1,5 @@
 #!/bin/sh
 # Written by railform adopt: the git hooks of this repository moved, and this stub stays for one
 # release so that a clone still armed to this directory fails until it is armed again.
-printf '%s\n' 'railform: the git hooks of this repository moved to .githooks; arm this clone with `railform arm` (or: git config core.hooksPath .githooks); to run one command without arming: git -c core.hooksPath=.githooks <command>' >&2
+printf '%s\n' 'railform: the git hooks of this repository moved to .githooks; arm the clone with `railform arm` (or: git config core.hooksPath .githooks) only once the main checkout has .githooks (an adoption made in a linked worktree gets there when it is merged), and then from the main checkout; to run one command without arming, from any worktree: git -c core.hooksPath=.githooks <command>' >&2
 exit 1
