@@ -486,6 +486,8 @@ def _project(record: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         'started_at': record.get('started_at'),
         'assurance': record.get('assurance'),
         'ok': record.get('ok'),
+        # A dry run ends `finished` and `ok`, over paths that hold nothing.
+        'dry_run': record.get('dry_run') is True,
         # Mid-run each entry carries `state`, and `exit_code` stays null until
         # the stage is done; a finished record carries `exit_code` alone.
         'stages': record.get('stages') or {},
@@ -529,7 +531,8 @@ async def research_status(
     a run is in flight, each ``stages`` entry carries ``state`` (``running`` /
     ``waiting`` / ``done``) and its ``exit_code`` is null until the stage is done;
     ``current_stage`` names the stage most recently started, and ``artifacts``
-    lists the briefs, syntheses and sidecars already on disk. A finished run's
+    lists the briefs, syntheses and sidecars already on disk. ``dry_run`` true
+    marks a dry run, which wrote none of the files it lists. A finished run's
     full epistemic result is fetched by calling ``research`` again with
     ``resume=<outputs_dir>``, which skips the stages already done.
 
@@ -650,6 +653,8 @@ def _should_detach(detach: bool | None, *, assurance: str, dry_run: bool, resume
             record = _read_record(resolve_resume_dir(Path(resume)) / RUN_RECORD_NAME)
         except (OSError, ValueError):
             return False
+        # As the resume itself will: a dry run stays one.
+        dry_run = dry_run or record.get('dry_run') is True
         if not dry_run and is_finished_record(record):
             return False
         assurance = str(record.get('assurance') or 'fast')
@@ -845,7 +850,10 @@ async def research(
                 'blocks whatever "detach" says. A failed run, or one with a stage '
                 'that exited non-zero, is re-run from that stage instead, and a '
                 'run whose sidecar failed has its sidecar retried; "detach" '
-                'applies to either as to a new run.'
+                'applies to either as to a new run. Collecting or resuming a dry '
+                'run stays a dry run: it buys nothing and says "dry_run": true; '
+                'to run it for real, make the original call again without '
+                '"dry_run".'
             )
         ),
     ] = '',
@@ -901,6 +909,9 @@ async def research(
         the collect call, and returns the result. On a run this server is still
         running it returns that run's handle (``state`` ``running``) and a
         ``note``: poll ``research_status`` until it is finished, then resume.
+        Collecting or resuming a dry run stays a dry run: it buys nothing and
+        returns ``dry_run`` true. To run it for real, make the original call
+        again without ``dry_run``.
       - ``context_dirs`` names directories the local Claude turns may read.
         Those turns start in an empty directory of their own, so nothing of the
         caller's project reaches them unless it is named here.

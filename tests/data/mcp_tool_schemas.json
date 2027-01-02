@@ -67,7 +67,7 @@
       },
       "resume": {
         "default": "",
-        "description": "Re-enter an interrupted run instead of starting a new one: pass its output directory (the \"outputs_dir\" of the run you lost, e.g. \"outputs/research-my-question-20260811T101500Z\"). Stages that already finished are skipped, and the question and settings come from that run's own record, so \"question\" is ignored. Pass a finished run's directory to collect its result: that call blocks whatever \"detach\" says. A failed run, or one with a stage that exited non-zero, is re-run from that stage instead, and a run whose sidecar failed has its sidecar retried; \"detach\" applies to either as to a new run.",
+        "description": "Re-enter an interrupted run instead of starting a new one: pass its output directory (the \"outputs_dir\" of the run you lost, e.g. \"outputs/research-my-question-20260811T101500Z\"). Stages that already finished are skipped, and the question and settings come from that run's own record, so \"question\" is ignored. Pass a finished run's directory to collect its result: that call blocks whatever \"detach\" says. A failed run, or one with a stage that exited non-zero, is re-run from that stage instead, and a run whose sidecar failed has its sidecar retried; \"detach\" applies to either as to a new run. Collecting or resuming a dry run stays a dry run: it buys nothing and says \"dry_run\": true; to run it for real, make the original call again without \"dry_run\".",
         "title": "Resume",
         "type": "string"
       },

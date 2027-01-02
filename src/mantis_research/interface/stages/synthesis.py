@@ -363,6 +363,8 @@ class SynthesisStage:
         # recorded, skip Turn 1 and resume at the sidecar/journal steps (§14).
         need_brief = not (synthesis_path.exists() and state.synthesis_bytes)
         if need_brief:
+            # A journal written from the synthesis being replaced is out of date.
+            state.journal_bytes = None
             t1_transcript = dirs.transcripts() / f'{stem}-{ts}-synth-turn1.log'
             t1_options = ClaudeCliOptions(
                 model=model,
@@ -447,6 +449,7 @@ class SynthesisStage:
                     ts=ts,
                     state=state,
                     seat_owner=ctx.seat_owner('synthesis-sidecar', topic_id),
+                    idle_timeout_s=ctx.child_idle_timeout_s,
                     on_event=ctx.on_event,
                     context_dirs=ctx.context_dirs,
                 )
@@ -466,6 +469,9 @@ class SynthesisStage:
 
         if not journal_enabled:
             state.journal_bytes = None
+            return _succeeded(state)
+        # A re-entry for the sidecar alone leaves a finished journal as it is.
+        if journal_path.exists() and state.journal_bytes:
             return _succeeded(state)
 
         # Build Turn-2 (journal) prompt
@@ -534,6 +540,7 @@ class SynthesisStage:
         ts: str,
         state: SynthesisState,
         seat_owner: str,
+        idle_timeout_s: float | None,
         on_event: ProgressCallback | None,
         context_dirs: tuple[Path, ...] = (),
     ) -> str | None:
@@ -584,6 +591,7 @@ class SynthesisStage:
                 session_id=sidecar_session if first else None,
                 resume_session_id=None if first else sidecar_session,
                 name=f'sidecar-topic-{topic.id}',
+                idle_timeout_s=idle_timeout_s,
                 seat_owner=seat_owner,
                 on_event=on_event,
                 add_dirs=(dirs.output('synthesis'), *brief_dirs, *context_dirs),

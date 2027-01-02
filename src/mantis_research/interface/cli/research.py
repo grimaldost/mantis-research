@@ -61,7 +61,7 @@ def research_cmd(
         typer.Option(
             '--resume',
             help='Re-enter an existing run directory (outputs/<batch_name>), '
-            'skipping the stages already done',
+            'skipping the stages already done; a dry run stays a dry run',
         ),
     ] = '',
 ) -> None:
@@ -70,7 +70,8 @@ def research_cmd(
     ``--resume outputs/<batch_name>`` re-enters a run that was interrupted: the
     per-stage state files already record what finished, so only the rest is
     re-attempted. The question and settings come from that run's own record, so
-    no argument has to be retyped and none can silently disagree.
+    no argument has to be retyped and none can silently disagree. A resume of a
+    dry run is a dry run; to run it for real, give the question again.
     """
     subs = [s.strip() for s in substrates.split(',') if s.strip()]
 

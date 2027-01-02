@@ -259,3 +259,37 @@ class TestThePublishedSidecarIsWrittenOnce:
             if p.name.endswith(('.draft.json', '.tmp'))
         )
         assert leftovers == []
+
+
+class TestARetryForTheSidecarLeavesTheJournal:
+    """A re-entry for the sidecar alone buys that turn, not the journal again."""
+
+    async def _after_a_failed_sidecar(
+        self, paths: dict[str, Path], tmp_path: Path
+    ) -> SynthesisState:
+        state = SynthesisState(id='1', slug='t')
+        adapter = _adapter(paths, [_INVALID, _INVALID, _INVALID])
+        await _attempt(adapter, state, tmp_path, _config(journal=True))
+        assert adapter.journal_calls == 1
+        return state
+
+    async def test_a_journal_already_written_is_not_bought_again(
+        self, paths: dict[str, Path], tmp_path: Path
+    ) -> None:
+        state = await self._after_a_failed_sidecar(paths, tmp_path)
+        retry = _adapter(paths, [_VALID])
+        result = await _attempt(retry, state, tmp_path, _config(journal=True))
+        assert result.success is True
+        assert state.sidecar_status is SidecarOutcome.OK
+        assert retry.journal_calls == 0
+        assert state.journal_bytes == paths['journal'].stat().st_size
+
+    @pytest.mark.parametrize('gone', ['journal', 'synthesis'])
+    async def test_a_journal_that_is_gone_or_outdated_is_written_again(
+        self, paths: dict[str, Path], tmp_path: Path, gone: str
+    ) -> None:
+        state = await self._after_a_failed_sidecar(paths, tmp_path)
+        paths[gone].unlink()
+        retry = _adapter(paths, [_VALID])
+        await _attempt(retry, state, tmp_path, _config(journal=True))
+        assert retry.journal_calls == 1

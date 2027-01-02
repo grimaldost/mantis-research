@@ -161,7 +161,9 @@ then call `research` with `resume=<outputs_dir>`; a resume of a run that
 succeeded (`ok` true and a sidecar delivered, or none owed) blocks and returns
 the full result. One whose `ok` is false re-runs its failed stage, and one whose
 `sidecar.status` is `failed` retries the sidecar, each like a new run. A
-`research`-tier call and a `dry_run` block and return the result directly. Pass
+`research`-tier call and a `dry_run` block and return the result directly. A
+resume of a dry run is a dry run and buys nothing, and `research_status` marks
+one with `dry_run: true`. Pass
 `detach: false` to block on any tier, or `detach: true` to detach any run.
 
 ### Where runs are written

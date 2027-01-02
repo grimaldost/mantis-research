@@ -70,7 +70,10 @@ missing). Use `--only <id>` to restrict them.
 
 Per-stage flags:
 
-- `--parallel/-p <n>` — override `runner.max_parallel_topics` for this run.
+- `--parallel/-p <n>` — override `runner.max_parallel_topics` for this run. It
+  counts on the paid research stage; the machine's `claude` calls go out one at a
+  time, so a stage that drives `claude` works through its topics one call after
+  another.
 - `--dry-run` — no model calls, no preflight; exercises the whole
   orchestration path. The per-topic state a dry run writes is marked
   `"dry_run": true`, and a real run that finds such a record starts that topic
@@ -153,9 +156,9 @@ status model and the cross-run rules are described in
 - **One local seat, one holder.** The synthesis-family stages drive the machine's
   single authenticated `claude` CLI, so each call takes a lock at
   `state/claude-seat.lock` that records the holder's PID and a name like
-  `<batch>/synthesis:<topic>`. Concurrent runs queue and say who they are waiting
-  for; a lock whose recorded PID is gone is reclaimed immediately rather than
-  waited out. While a run waits it keeps a ticket, `<pid>-<token>.json`, in
+  `<batch>/synthesis:<topic>`. Concurrent runs, and the concurrent topics of one
+  run, queue and say who they are waiting for; a lock whose recorded PID is gone
+  is reclaimed immediately rather than waited out. While a run waits it keeps a ticket, `<pid>-<token>.json`, in
   `state/claude-seat.lock.waiters/` and removes it when the wait ends, whether
   it took the seat or gave up; a ticket whose PID is gone is ignored by readers
   (a status poll changes nothing) and removed by the next run that joins the
@@ -235,8 +238,8 @@ two digits), with per-substrate research briefs at
 
 A request-level run (`mantis research`, the MCP `research` tool) also writes
 `outputs/<batch_name>/run.json` **before it dispatches anything**: the question
-and its slug, the batch name, the assurance tier, the substrate set and
-`status: "dispatching"`. While the run is in flight the record is rewritten at
+and its slug, the batch name, the assurance tier, the substrate set, `primary`,
+`journal` and `status: "dispatching"`. While the run is in flight the record is rewritten at
 each transition (a stage starting or finishing, a research substrate's brief
 landing, a stage starting or ending a wait for the seat) with a `stages` map and
 a `current_stage`. Each entry carries `state` (`running`, `waiting` or `done`),
@@ -268,7 +271,12 @@ past dispatch — rather than an orphan directory nothing can be matched to.
 That record is also what `mantis research --resume outputs/<batch_name>` reads
 to re-enter an interrupted run: the question and settings come from it, so
 nothing is retyped, completed stages and topics are skipped, and a run whose
-`owner_pid` is still a live process is refused rather than run twice. Resuming
+`owner_pid` is still a live process is refused rather than run twice. The
+settings include the substrates in their order, `primary` and `journal`. A record
+from an earlier release may lack them: the substrates are then read from the
+brief paths it lists, and `primary` and `journal` take their defaults. A record
+that names no substrate either way is refused before any provider is called. A
+resume of a dry run is a dry run, with or without `--dry-run`. Resuming
 an abandoned run appends a `dead` entry to the record's `history` before it
 starts, so the record says what happened rather than being overwritten. A resume
 of a run that finished with `ok` true and a sidecar that did not fail reads the

@@ -78,10 +78,11 @@ class TestTheSkillDoesNotOverstateLiveness:
         # Absence alone would stay green if the paragraph were simply deleted.
         assert 'silent while the model thinks' in _skill()
 
-    def test_the_quoted_cadence_is_the_one_the_code_emits(self) -> None:
+    def test_the_quoted_interval_between_reports_is_the_codes(self) -> None:
         from mantis_research.interface.adapters._subprocess import ANNOUNCE_EVERY_S
 
-        assert f'{int(ANNOUNCE_EVERY_S)} s of silence' in _skill()
+        # A floor between two reports, not a promise of one: a mute child sends none.
+        assert f'at most once every **{int(ANNOUNCE_EVERY_S)} s**' in _skill()
 
     def test_the_stale_cost_band_is_gone(self) -> None:
         assert '6** on the default substrate set' not in _skill()
